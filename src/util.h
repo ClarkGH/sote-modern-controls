@@ -76,6 +76,9 @@ void sote_wheel_add(sote_wheel *w, int32_t wheel_delta);
 /* Writes the next W event, if any, into out and returns 1; returns 0 when there's nothing to send. */
 int sote_wheel_next(sote_wheel *w, sote_key_event *out);
 
+/* True during on-foot play: the mode reads its on-foot value and the level kind reads its on-foot value. */
+int sote_on_foot(long mode, long mode_on_foot, long level, long level_on_foot);
+
 /* Wraps an angle in degrees into [-180, 180). NaN and infinity come back unchanged. */
 float sote_wrap_degrees(float deg);
 

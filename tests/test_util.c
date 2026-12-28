@@ -252,6 +252,15 @@ static void test_wheel(void) {
     CHECK(sote_wheel_next(NULL, &ev) == 0 && sote_wheel_next(&w2, NULL) == 0);
 }
 
+static void test_on_foot(void) {
+    /* Values seen in snapshots: on-foot play 8/12, on-foot menu 3/12, stage 3 (play and menu) 8/8, main menu 3/9. */
+    CHECK(sote_on_foot(8, 8, 12, 12) == 1);
+    CHECK(sote_on_foot(3, 8, 12, 12) == 0);
+    CHECK(sote_on_foot(8, 8, 8, 12) == 0);
+    CHECK(sote_on_foot(3, 8, 9, 12) == 0);
+    CHECK(sote_on_foot(2, 8, 12, 12) == 0);
+}
+
 static void test_parse_float(void) {
     CHECK(near(sote_parse_float("0.15", 1.0f), 0.15f));
     CHECK(near(sote_parse_float("-2", 1.0f), -2.0f));
@@ -289,6 +298,7 @@ int main(void) {
     test_wrap_degrees();
     test_turn_heading();
     test_wheel();
+    test_on_foot();
     test_parse_float();
     test_strafe_reconcile();
     test_translate_w_s();

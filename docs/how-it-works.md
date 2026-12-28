@@ -23,7 +23,7 @@ Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
 | Mouse left/right while strafing | strafes | turns ([how](#turning-while-strafing)) |
 | Menus | mouse works | unchanged |
 
-The game uses the same mouse movement for menus and walking. The DLL tells them apart by reading one game value that is 8 during on-foot play (`gameplay_flag` and `gameplay_value` in the INI), so vehicle levels and menus keep the original controls.
+The game uses the same mouse movement for menus and walking. The DLL tells them apart by reading two game values: a mode that is 8 during on-foot play (`gameplay_flag`, `gameplay_value`), and the kind of level, 12 for on-foot levels (`level_flag`, `level_value`). The second is needed because some vehicle levels also read mode 8, even in their menus. Menus and vehicle levels keep the original controls.
 
 ## Hooking
 
@@ -47,6 +47,8 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 | `mouse` | `aim_key` | `V` | Holding it lets mouse up/down through, for aiming |
 | `mouse` | `gameplay_flag` | `0x766D4C` | Game value that identifies on-foot play |
 | `mouse` | `gameplay_value` | `8` | What that value reads during on-foot play |
+| `mouse` | `level_flag` | `0x766D38` | Game value for the kind of level |
+| `mouse` | `level_value` | `12` | What that value reads in on-foot levels |
 | `mouse` | `strafe_heading` | `0x100177CC` | Dash's heading while strafing, in the game's `data04.dll` |
 | `mouse` | `strafe_turn_scale` | `0.06` | Degrees of turn per unit of mouse movement while strafing |
 | `keys` | `wasd` | `1` | `0` turns off the W/A/S/D, E, R and mouse wheel mapping |

@@ -59,6 +59,9 @@ static int g_aim_key = 'V';
 static int g_wasd_enabled = 1;
 static uint32_t g_gameplay_flag = 0x766D4C;
 static LONG g_gameplay_value = 8;
+/* The mode also reads 8 in some vehicle levels, menus included; this second value names the kind of level. */
+static uint32_t g_level_flag = 0x766D38;
+static LONG g_level_value = 12;
 
 static sote_key_state g_key_state;
 /* Weapon change is the game's W, which now walks; the mouse wheel sends it instead. */
@@ -112,15 +115,19 @@ static void load_config(void) {
     GetPrivateProfileStringA("mouse", "gameplay_flag", "0x766D4C", value, sizeof value, path);
     g_gameplay_flag = sote_parse_address(value, 0x766D4C);
     g_gameplay_value = (LONG)GetPrivateProfileIntA("mouse", "gameplay_value", 8, path);
+    GetPrivateProfileStringA("mouse", "level_flag", "0x766D38", value, sizeof value, path);
+    g_level_flag = sote_parse_address(value, 0x766D38);
+    g_level_value = (LONG)GetPrivateProfileIntA("mouse", "level_value", 12, path);
     g_wasd_enabled = GetPrivateProfileIntA("keys", "wasd", 1, path) != 0;
     GetPrivateProfileStringA("mouse", "strafe_heading", "0x100177CC", value, sizeof value, path);
     g_strafe_heading = sote_parse_address(value, 0x100177CC);
     GetPrivateProfileStringA("mouse", "strafe_turn_scale", "0.06", value, sizeof value, path);
     g_strafe_turn_scale = sote_parse_float(value, 0.06f);
-    log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld wasd=%s strafe_heading=0x%08lX "
-             "strafe_turn_scale=%g (from %s)",
-             g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, g_wasd_enabled ? "on" : "off",
-             (unsigned long)g_strafe_heading, (double)g_strafe_turn_scale, path);
+    log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
+             "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g (from %s)",
+             g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, (unsigned long)g_level_flag,
+             g_level_value, g_wasd_enabled ? "on" : "off", (unsigned long)g_strafe_heading,
+             (double)g_strafe_turn_scale, path);
 }
 
 static hooked_vtbl *find_vtbl(void *obj) {
@@ -195,24 +202,31 @@ static int in_data_section(uint32_t addr) {
     return 0;
 }
 
-/* The game's mode value equals gameplay_value during on-foot play. If the address is unusable,
-   act as if always in gameplay: Y is dropped everywhere rather than reading a bad address. */
+/* On-foot play: the mode value equals gameplay_value and the level kind equals level_value. If the mode
+   address is unusable, act as if always in gameplay (Y dropped everywhere rather than reading a bad address);
+   if only the level address is, skip that check. */
 static int gameplay_active(void) {
-    static int checked, valid, was = -1;
+    static int checked, valid, level_valid, was = -1;
     if (!checked) {
         checked = 1;
         valid = in_data_section(g_gameplay_flag);
+        level_valid = in_data_section(g_level_flag);
         if (!valid) {
             log_line("gameplay flag 0x%08lX not usable; dropping Y everywhere", (unsigned long)g_gameplay_flag);
+        }
+        if (!level_valid) {
+            log_line("level flag 0x%08lX not usable; vehicle levels may get on-foot controls",
+                     (unsigned long)g_level_flag);
         }
     }
     if (!valid) {
         return 1;
     }
     LONG value = *(volatile LONG *)(uintptr_t)g_gameplay_flag;
-    int active = value == g_gameplay_value;
+    LONG level = level_valid ? *(volatile LONG *)(uintptr_t)g_level_flag : g_level_value;
+    int active = sote_on_foot(value, g_gameplay_value, level, g_level_value);
     if (active != was) {
-        log_line("mode %ld: %s", value, active ? "on-foot play" : "menu or other");
+        log_line("mode %ld level %ld: %s", value, level, active ? "on-foot play" : "menu, vehicle or other");
         was = active;
     }
     return active;

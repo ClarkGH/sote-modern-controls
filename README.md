@@ -19,7 +19,7 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | 5 | Turn with the mouse while strafing, without jitter | Done |
 | 6 | Mouse turn speed setting in the INI | Planned |
 | 7 | Always aim: mouse up/down aims without holding V | Planned; first check whether aiming still lets Dash walk |
-| 8 | Vehicle and ship levels: confirm they keep the original controls | Planned; check each level once |
+| 8 | Vehicle and ship levels: confirm they keep the original controls | In progress: stages 1 and 3 keep the original controls; other levels unchecked |
 | 9 | Release: a zip with the DLL, INI and install steps | Planned |
 
 Scope: the on-foot, third-person Dash levels. Vehicle and ship levels keep the original controls for now.

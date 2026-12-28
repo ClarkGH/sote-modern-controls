@@ -226,6 +226,10 @@ int sote_wheel_next(sote_wheel *w, sote_key_event *out) {
     return 0;
 }
 
+int sote_on_foot(long mode, long mode_on_foot, long level, long level_on_foot) {
+    return mode == mode_on_foot && level == level_on_foot;
+}
+
 float sote_wrap_degrees(float deg) {
     if (!isfinite(deg)) {
         return deg;
