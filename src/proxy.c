@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -55,7 +56,7 @@ static hooked_vtbl g_vtbls[MAX_VTBLS];
 static tracked_device g_devices[MAX_DEVICES];
 static void *g_orig_create_device;
 
-static int g_aim_key = 'V';
+static int g_aim_key = 0x20; /* Space: the Default control scheme's aim key */
 static int g_wasd_enabled = 1;
 static uint32_t g_gameplay_flag = 0x766D4C;
 static LONG g_gameplay_value = 8;
@@ -72,6 +73,8 @@ static uint32_t g_strafe_heading = 0x100177CC;
 static float g_strafe_turn_scale = 0.06f;
 /* Multiplies mouse X during on-foot play, for normal turning and strafe turning alike. */
 static float g_turn_speed = 1.0f;
+/* The game's aim is inverted (mouse up aims down); 1 flips it while the aim key is held. */
+static int g_invert_aim = 1;
 
 static void log_line(const char *fmt, ...) {
     if (!g_log) {
@@ -112,8 +115,8 @@ static void load_config(void) {
         log_line("config: could not build INI path, using defaults");
         return;
     }
-    GetPrivateProfileStringA("mouse", "aim_key", "V", value, sizeof value, path);
-    g_aim_key = sote_parse_key(value, 'V');
+    GetPrivateProfileStringA("mouse", "aim_key", "SPACE", value, sizeof value, path);
+    g_aim_key = sote_parse_key(value, 0x20);
     GetPrivateProfileStringA("mouse", "gameplay_flag", "0x766D4C", value, sizeof value, path);
     g_gameplay_flag = sote_parse_address(value, 0x766D4C);
     g_gameplay_value = (LONG)GetPrivateProfileIntA("mouse", "gameplay_value", 8, path);
@@ -125,13 +128,14 @@ static void load_config(void) {
     g_strafe_heading = sote_parse_address(value, 0x100177CC);
     GetPrivateProfileStringA("mouse", "strafe_turn_scale", "0.06", value, sizeof value, path);
     g_strafe_turn_scale = sote_parse_float(value, 0.06f);
+    g_invert_aim = GetPrivateProfileIntA("mouse", "invert_aim", 1, path) != 0;
     GetPrivateProfileStringA("mouse", "turn_speed", "1", value, sizeof value, path);
     g_turn_speed = sote_parse_turn_speed(value, 1.0f);
-    log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
-             "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g turn_speed=%g (from %s)",
+    log_line("config: aim_key=0x%02X gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
+             "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g turn_speed=%g invert_aim=%d (from %s)",
              g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, (unsigned long)g_level_flag,
              g_level_value, g_wasd_enabled ? "on" : "off", (unsigned long)g_strafe_heading,
-             (double)g_strafe_turn_scale, (double)g_turn_speed, path);
+             (double)g_strafe_turn_scale, (double)g_turn_speed, g_invert_aim, path);
 }
 
 static hooked_vtbl *find_vtbl(void *obj) {
@@ -324,9 +328,12 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     int is_mouse = d && d->kind == DEV_MOUSE && SUCCEEDED(hr) && size >= 8;
     LONG raw_y = is_mouse ? ((const LONG *)data)[1] : 0;
     int on_foot = is_mouse && gameplay_active();
-    int drop = on_foot && !aim_key_held();
+    int aiming = on_foot && aim_key_held();
+    int drop = on_foot && !aiming;
     if (drop) {
         sote_drop_mouse_y_state(data, size);
+    } else if (aiming && g_invert_aim && ((LONG *)data)[1] != LONG_MIN) {
+        ((LONG *)data)[1] = -((LONG *)data)[1];
     }
     static float turn_remainder;
     if (on_foot) {

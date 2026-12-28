@@ -67,6 +67,11 @@ static void test_parse_key(void) {
     CHECK(sote_parse_key("VV", 'V') == 'V');
     CHECK(sote_parse_key("-", 'V') == 'V');
     CHECK(sote_parse_key(NULL, 'V') == 'V');
+    CHECK(sote_parse_key("SPACE", 'V') == 0x20);
+    CHECK(sote_parse_key("space", 'V') == 0x20);
+    CHECK(sote_parse_key("SPAC", 'V') == 'V');
+    CHECK(sote_parse_key("SPACEBAR", 'V') == 'V');
+    CHECK(sote_parse_key(" ", 'V') == 'V');
 }
 
 static void test_parse_address(void) {

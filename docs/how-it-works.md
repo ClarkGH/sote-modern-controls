@@ -14,8 +14,8 @@ Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
 | Input | Original game | With the mod (on-foot levels) |
 |---|---|---|
 | Mouse left/right | turns Dash | unchanged |
-| Mouse up/down | walks Dash forward/back | ignored, unless V (aim) is held |
-| Mouse up/down while holding V | aims up/down | unchanged |
+| Mouse up/down | walks Dash forward/back | ignored, unless Space (aim) is held |
+| Mouse up/down while holding Space | aims down/up (inverted) | aims up/down (`invert_aim`) |
 | W / S | W changes weapon | forward / back (sent as the up/down arrows) |
 | Mouse wheel / R | — | weapon change (a quick tap of W) |
 | A / D | A activates; A + mouse strafes | strafe left / right (sent as A held + the left/right arrow) |
@@ -44,7 +44,8 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 
 | Section | Key | Default | Meaning |
 |---|---|---|---|
-| `mouse` | `aim_key` | `V` | Holding it lets mouse up/down through, for aiming |
+| `mouse` | `aim_key` | `SPACE` | Holding it lets mouse up/down through, for aiming (A–Z, 0–9 or `SPACE`) |
+| `mouse` | `invert_aim` | `1` | Flips aiming so mouse up aims up; `0` keeps the game's inverted aim |
 | `mouse` | `gameplay_flag` | `0x766D4C` | Game value that identifies on-foot play |
 | `mouse` | `gameplay_value` | `8` | What that value reads during on-foot play |
 | `mouse` | `level_flag` | `0x766D38` | Game value for the kind of level |

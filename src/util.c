@@ -62,7 +62,18 @@ int32_t sote_drop_mouse_y_state(void *state, uint32_t size) {
 
 /* Windows virtual-key codes for letters and digits equal their uppercase ASCII codes. */
 int sote_parse_key(const char *text, int fallback) {
-    if (!text || !text[0] || text[1]) {
+    if (!text || !text[0]) {
+        return fallback;
+    }
+    static const char space[] = "SPACE";
+    size_t i = 0;
+    while (text[i] && i < sizeof space - 1 && toupper((unsigned char)text[i]) == space[i]) {
+        i++;
+    }
+    if (i == sizeof space - 1 && !text[i]) {
+        return 0x20; /* VK_SPACE */
+    }
+    if (text[1]) {
         return fallback;
     }
     int c = toupper((unsigned char)text[0]);

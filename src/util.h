@@ -26,7 +26,7 @@ int sote_should_log(unsigned long call_count);
 /* Zeroes lY in a DIMOUSESTATE buffer. Returns the old value, or 0 if size is too small to hold lY. */
 int32_t sote_drop_mouse_y_state(void *state, uint32_t size);
 
-/* Parses a single key name, A-Z or 0-9 (case ignored), into its Windows virtual-key code. Anything else returns fallback. */
+/* Parses a key name, A-Z, 0-9 or SPACE (case ignored), into its Windows virtual-key code. Anything else returns fallback. */
 int sote_parse_key(const char *text, int fallback);
 
 /* Parses a hex address like "0x766D4C" (prefix required, case ignored). Anything else returns fallback. */
