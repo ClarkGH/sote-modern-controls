@@ -70,6 +70,8 @@ static sote_wheel g_wheel;
    the strafe began (in data04.dll, degrees 0..360; a right turn lowers it). The DLL turns that saved heading. */
 static uint32_t g_strafe_heading = 0x100177CC;
 static float g_strafe_turn_scale = 0.06f;
+/* Multiplies mouse X during on-foot play, for normal turning and strafe turning alike. */
+static float g_turn_speed = 1.0f;
 
 static void log_line(const char *fmt, ...) {
     if (!g_log) {
@@ -123,11 +125,13 @@ static void load_config(void) {
     g_strafe_heading = sote_parse_address(value, 0x100177CC);
     GetPrivateProfileStringA("mouse", "strafe_turn_scale", "0.06", value, sizeof value, path);
     g_strafe_turn_scale = sote_parse_float(value, 0.06f);
+    GetPrivateProfileStringA("mouse", "turn_speed", "1", value, sizeof value, path);
+    g_turn_speed = sote_parse_turn_speed(value, 1.0f);
     log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
-             "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g (from %s)",
+             "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g turn_speed=%g (from %s)",
              g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, (unsigned long)g_level_flag,
              g_level_value, g_wasd_enabled ? "on" : "off", (unsigned long)g_strafe_heading,
-             (double)g_strafe_turn_scale, path);
+             (double)g_strafe_turn_scale, (double)g_turn_speed, path);
 }
 
 static hooked_vtbl *find_vtbl(void *obj) {
@@ -323,6 +327,13 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     int drop = on_foot && !aim_key_held();
     if (drop) {
         sote_drop_mouse_y_state(data, size);
+    }
+    static float turn_remainder;
+    if (on_foot) {
+        LONG *x = (LONG *)data;
+        *x = (LONG)sote_scale_axis(*x, g_turn_speed, &turn_remainder);
+    } else {
+        turn_remainder = 0.0f;
     }
     if (on_foot && g_key_state.strafe_held) {
         turn_while_strafing((LONG *)data);

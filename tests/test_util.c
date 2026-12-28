@@ -252,6 +252,49 @@ static void test_wheel(void) {
     CHECK(sote_wheel_next(NULL, &ev) == 0 && sote_wheel_next(&w2, NULL) == 0);
 }
 
+static void test_scale_axis(void) {
+    float rem = 0.0f;
+    CHECK(sote_scale_axis(10, 1.0f, &rem) == 10 && near(rem, 0.0f));
+    CHECK(sote_scale_axis(10, 2.0f, &rem) == 20);
+    CHECK(sote_scale_axis(-10, 0.5f, &rem) == -5);
+    /* Slow movement at half speed: 1 count per read gives a count every other read. */
+    rem = 0.0f;
+    long sum = 0;
+    for (int i = 0; i < 10; i++) {
+        sum += sote_scale_axis(1, 0.5f, &rem);
+    }
+    CHECK(sum == 5);
+    rem = 0.0f;
+    sum = 0;
+    for (int i = 0; i < 10; i++) {
+        sum += sote_scale_axis(-1, 0.5f, &rem);
+    }
+    CHECK(sum == -5);
+    /* Changing direction doesn't leave a big jump behind. */
+    rem = 0.0f;
+    CHECK(sote_scale_axis(3, 0.5f, &rem) == 1);
+    CHECK(sote_scale_axis(-3, 0.5f, &rem) == -1);
+    CHECK(fabsf(rem) < 1.0f);
+    /* Bad scale or remainder leaves raw alone. */
+    rem = 0.0f;
+    CHECK(sote_scale_axis(7, 0.0f, &rem) == 7);
+    CHECK(sote_scale_axis(7, -1.0f, &rem) == 7);
+    CHECK(sote_scale_axis(7, NAN, &rem) == 7);
+    CHECK(sote_scale_axis(7, 2.0f, NULL) == 7);
+    rem = NAN;
+    CHECK(sote_scale_axis(4, 1.0f, &rem) == 4 && near(rem, 0.0f));
+}
+
+static void test_parse_turn_speed(void) {
+    CHECK(near(sote_parse_turn_speed("1.5", 1.0f), 1.5f));
+    CHECK(near(sote_parse_turn_speed("10", 1.0f), 10.0f));
+    CHECK(near(sote_parse_turn_speed("0", 1.0f), 1.0f));
+    CHECK(near(sote_parse_turn_speed("-2", 1.0f), 1.0f));
+    CHECK(near(sote_parse_turn_speed("11", 1.0f), 1.0f));
+    CHECK(near(sote_parse_turn_speed("fast", 1.0f), 1.0f));
+    CHECK(near(sote_parse_turn_speed("", 1.0f), 1.0f));
+}
+
 static void test_on_foot(void) {
     /* Values seen in snapshots: on-foot play 8/12, on-foot menu 3/12, stage 3 (play and menu) 8/8, main menu 3/9. */
     CHECK(sote_on_foot(8, 8, 12, 12) == 1);
@@ -299,6 +342,8 @@ int main(void) {
     test_turn_heading();
     test_wheel();
     test_on_foot();
+    test_scale_axis();
+    test_parse_turn_speed();
     test_parse_float();
     test_strafe_reconcile();
     test_translate_w_s();

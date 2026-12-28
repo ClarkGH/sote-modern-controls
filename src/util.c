@@ -226,6 +226,24 @@ int sote_wheel_next(sote_wheel *w, sote_key_event *out) {
     return 0;
 }
 
+long sote_scale_axis(long raw, float scale, float *remainder) {
+    if (!remainder || !isfinite(scale) || scale <= 0.0f) {
+        return raw;
+    }
+    if (!isfinite(*remainder)) {
+        *remainder = 0.0f;
+    }
+    float want = (float)raw * scale + *remainder;
+    long out = (long)want; /* truncates toward zero, so the remainder keeps the sign of the movement */
+    *remainder = want - (float)out;
+    return out;
+}
+
+float sote_parse_turn_speed(const char *text, float fallback) {
+    float v = sote_parse_float(text, fallback);
+    return v > 0.0f && v <= SOTE_TURN_SPEED_MAX ? v : fallback;
+}
+
 int sote_on_foot(long mode, long mode_on_foot, long level, long level_on_foot) {
     return mode == mode_on_foot && level == level_on_foot;
 }

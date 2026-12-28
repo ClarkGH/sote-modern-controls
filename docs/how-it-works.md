@@ -50,6 +50,7 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 | `mouse` | `level_flag` | `0x766D38` | Game value for the kind of level |
 | `mouse` | `level_value` | `12` | What that value reads in on-foot levels |
 | `mouse` | `strafe_heading` | `0x100177CC` | Dash's heading while strafing, in the game's `data04.dll` |
+| `mouse` | `turn_speed` | `1` | Mouse turn speed on foot, normal and strafing (`2` = twice as fast, up to `10`) |
 | `mouse` | `strafe_turn_scale` | `0.06` | Degrees of turn per unit of mouse movement while strafing |
 | `keys` | `wasd` | `1` | `0` turns off the W/A/S/D, E, R and mouse wheel mapping |
 
@@ -57,7 +58,7 @@ If `gameplay_flag` can't be read safely, the DLL drops mouse Y everywhere instea
 
 ## Turning while strafing
 
-Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While strafing, Dash faces the heading saved when the strafe began (`strafe_heading`, 0–360 degrees). While A/D are held, the DLL keeps A held and turns Dash itself: it moves your mouse left/right into that saved heading and hides the movement from the game, so it doesn't strafe with it too. `strafe_turn_scale` sets the turn speed.
+Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While strafing, Dash faces the heading saved when the strafe began (`strafe_heading`, 0–360 degrees). While A/D are held, the DLL keeps A held and turns Dash itself: it moves your mouse left/right into that saved heading and hides the movement from the game, so it doesn't strafe with it too. `strafe_turn_scale` makes this match normal turning; `turn_speed` scales both.
 
 Dash's on-screen angle can't be used for this: the game rebuilds it from the saved heading every frame. The DLL only writes the heading if the memory is there and still holds a plausible heading, and only during on-foot play.
 

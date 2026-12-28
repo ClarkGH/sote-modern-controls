@@ -76,6 +76,14 @@ void sote_wheel_add(sote_wheel *w, int32_t wheel_delta);
 /* Writes the next W event, if any, into out and returns 1; returns 0 when there's nothing to send. */
 int sote_wheel_next(sote_wheel *w, sote_key_event *out);
 
+/* Scales one mouse axis by scale, carrying the fraction in *remainder so slow movement isn't lost.
+   A non-finite or non-positive scale, or a NULL remainder, returns raw unchanged. */
+long sote_scale_axis(long raw, float scale, float *remainder);
+
+/* Parses turn_speed: a finite number above 0 and at most SOTE_TURN_SPEED_MAX, else fallback. */
+#define SOTE_TURN_SPEED_MAX 10.0f
+float sote_parse_turn_speed(const char *text, float fallback);
+
 /* True during on-foot play: the mode reads its on-foot value and the level kind reads its on-foot value. */
 int sote_on_foot(long mode, long mode_on_foot, long level, long level_on_foot);
 
