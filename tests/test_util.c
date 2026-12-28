@@ -353,7 +353,138 @@ static void test_strafe_reconcile(void) {
     CHECK(sote_strafe_reconcile(NULL, sote_strafe_target(1, 0), out) == 0);
 }
 
+static void test_parse_aim_mode(void) {
+    CHECK(sote_parse_aim_mode("hold", -1) == SOTE_AIM_HOLD);
+    CHECK(sote_parse_aim_mode("Toggle", -1) == SOTE_AIM_TOGGLE);
+    CHECK(sote_parse_aim_mode("ALWAYS", -1) == SOTE_AIM_ALWAYS);
+    CHECK(sote_parse_aim_mode("tog", -1) == -1);
+    CHECK(sote_parse_aim_mode("toggles", -1) == -1);
+    CHECK(sote_parse_aim_mode("", -1) == -1);
+    CHECK(sote_parse_aim_mode(NULL, -1) == -1);
+}
+
+static void test_aim_hold(void) {
+    sote_aim a = {SOTE_AIM_HOLD, 0, 0, 0, 0};
+    sote_key_event out[1];
+    CHECK(sote_aim_key(&a, 1, 1) == 1);
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 0);
+    CHECK(sote_aim_key(NULL, 1, 1) == 1);
+    CHECK(sote_aim_reconcile(NULL, 1, 0x39, out) == 0);
+}
+
+static void test_aim_toggle(void) {
+    sote_aim a = {SOTE_AIM_TOGGLE, 0, 0, 0, 0};
+    sote_key_event out[1];
+    CHECK(sote_aim_key(&a, 1, 1) == 0);
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 1 && out[0].dik == 0x39 && out[0].down == 1);
+    CHECK(sote_aim_key(&a, 1, 1) == 0); /* key repeat doesn't toggle back */
+    CHECK(sote_aim_key(&a, 0, 1) == 0);
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 0);
+    CHECK(sote_aim_key(&a, 1, 1) == 0);
+    CHECK(sote_aim_key(&a, 0, 1) == 0);
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 1 && out[0].down == 0);
+}
+
+static void test_aim_toggle_leaves_foot(void) {
+    sote_aim a = {SOTE_AIM_TOGGLE, 0, 0, 0, 0};
+    sote_key_event out[1];
+    sote_aim_key(&a, 1, 1);
+    sote_aim_key(&a, 0, 1);
+    sote_aim_reconcile(&a, 1, 0x39, out);
+    CHECK(sote_aim_reconcile(&a, 0, 0x39, out) == 1 && out[0].down == 0);
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 0 && a.toggled == 0);
+    CHECK(sote_aim_key(&a, 1, 0) == 1); /* menus get the key as is */
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 0);
+    CHECK(sote_aim_key(&a, 0, 1) == 1);
+}
+
+static void test_aim_always(void) {
+    sote_aim a = {SOTE_AIM_ALWAYS, 0, 0, 0, 0};
+    sote_key_event out[1];
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 1 && out[0].down == 1);
+    CHECK(sote_aim_key(&a, 1, 1) == 0);
+    CHECK(sote_aim_key(&a, 0, 1) == 0);
+    CHECK(sote_aim_reconcile(&a, 1, 0x39, out) == 0);
+    CHECK(sote_aim_reconcile(&a, 0, 0x39, out) == 1 && out[0].down == 0);
+}
+
+static void test_move_patches(void) {
+    CHECK(sote_move_patch_count == 16);
+    for (size_t i = 0; i < sote_move_patch_count; i++) {
+        const sote_code_patch *p = &sote_move_patches[i];
+        uint8_t out[6];
+        CHECK(sote_patch_bytes(p, 0x12345678, out) == p->len);
+        if (p->patch_len == 0) {
+            CHECK(p->target < SOTE_WALK_VALUES);
+            uint8_t stick = p->target == SOTE_WALK_Y ? 0x64 : 0x60;
+            CHECK(p->expect[p->len - 4] == stick && p->expect[p->len - 3] == 0x5C && p->expect[p->len - 2] == 0x8A);
+            CHECK(out[0] == p->expect[0] && out[p->len - 4] == 0x78 && out[p->len - 1] == 0x12);
+        }
+        for (size_t j = 0; j < i; j++) {
+            CHECK(sote_move_patches[j].addr != p->addr);
+        }
+    }
+}
+
+static void test_patch_bytes(void) {
+    uint8_t out[6];
+    sote_code_patch jump = {0x1000, {0x75, 0x09}, 2, {0x90, 0x90}, 2, 0};
+    CHECK(sote_patch_bytes(&jump, 0, out) == 2 && out[0] == 0x90 && out[1] == 0x90);
+    sote_code_patch read = {0x1000, {0xD9, 0x05, 0x60, 0x5C, 0x8A, 0x00}, 6, {0}, 0, SOTE_WALK_X};
+    CHECK(sote_patch_bytes(&read, 0xAABBCCDD, out) == 6 && out[0] == 0xD9 && out[1] == 0x05 && out[2] == 0xDD &&
+          out[5] == 0xAA);
+    sote_code_patch short_read = {0x1000, {0x75, 0x09}, 2, {0}, 0, 0};
+    CHECK(sote_patch_bytes(&short_read, 1, out) == 0);
+    sote_code_patch too_long = {0x1000, {0}, 7, {0}, 2, 0};
+    CHECK(sote_patch_bytes(&too_long, 1, out) == 0);
+    sote_code_patch patch_past_len = {0x1000, {0x75, 0x09}, 2, {0x90, 0x90, 0x90}, 3, 0};
+    CHECK(sote_patch_bytes(&patch_past_len, 1, out) == 0);
+    CHECK(sote_patch_bytes(NULL, 1, out) == 0);
+}
+
+static void test_walk_values(void) {
+    CHECK(fabsf(sote_walk_y(1, 0) - 0.767f) < 1e-6f);
+    CHECK(fabsf(sote_walk_y(0, 1) + 0.767f) < 1e-6f);
+    CHECK(sote_walk_y(1, 1) == 0.0f && sote_walk_y(0, 0) == 0.0f);
+    CHECK(fabsf(1.7f * sote_walk_y(1, 0) * sote_walk_y(1, 0) - 1.0f) < 0.01f);
+    CHECK(fabsf(sote_walk_x(0, 1, 0.5f, 0.2f) - 0.7368f) < 1e-6f);
+    CHECK(fabsf(sote_walk_x(1, 0, 0.5f, 0.2f) + 0.7368f) < 1e-6f);
+    CHECK(sote_walk_x(1, 1, 0.5f, 0.2f) == 0.5f);
+    CHECK(sote_walk_x(0, 0, 0.0f, 0.2f) == 0.2f);
+    float x = sote_walk_x(0, 1, 0, 0);
+    CHECK(fabsf(4.0f * x * x * x - 1.6f) < 0.01f);
+}
+
+static void test_turn_x(void) {
+    CHECK(sote_turn_x(0.5f, 0.2f) == 0.5f);
+    CHECK(sote_turn_x(0.0f, 0.2f) == 0.2f);
+    size_t turns = 0;
+    for (size_t i = 0; i < sote_move_patch_count; i++) {
+        turns += sote_move_patches[i].patch_len == 0 && sote_move_patches[i].target == SOTE_TURN_X;
+    }
+    CHECK(turns == 2);
+}
+
+static void test_aim_turn(void) {
+    CHECK(fabsf(sote_aim_turn(10, 0.05f, 1.0f) - 0.5f) < 1e-6f);
+    CHECK(fabsf(sote_aim_turn(-10, 0.05f, 2.0f) + 1.0f) < 1e-6f);
+    CHECK(sote_aim_turn(1000, 0.05f, 1.0f) == 1.0f);
+    CHECK(sote_aim_turn(-1000, 0.05f, 1.0f) == -1.0f);
+    CHECK(sote_aim_turn(0, 0.05f, 1.0f) == 0.0f);
+    CHECK(sote_aim_turn(10, NAN, 1.0f) == 0.0f);
+}
+
 int main(void) {
+    test_move_patches();
+    test_patch_bytes();
+    test_walk_values();
+    test_aim_turn();
+    test_turn_x();
+    test_parse_aim_mode();
+    test_aim_hold();
+    test_aim_toggle();
+    test_aim_toggle_leaves_foot();
+    test_aim_always();
     test_strafe_target();
     test_strafe_target_activate();
     test_translate_activate();

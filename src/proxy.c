@@ -65,6 +65,8 @@ static uint32_t g_level_flag = 0x766D38;
 static LONG g_level_value = 12;
 
 static sote_key_state g_key_state;
+static sote_aim g_aim;
+static uint32_t g_aim_dik = 0x39; /* the aim key's DirectInput scan code */
 /* Weapon change is the game's W, which now walks; the mouse wheel sends it instead. */
 static sote_wheel g_wheel;
 /* Holding the strafe key makes the game's mouse strafe instead of turn, and Dash keeps the heading saved when
@@ -75,6 +77,8 @@ static float g_strafe_turn_scale = 0.06f;
 static float g_turn_speed = 1.0f;
 /* The game's aim is inverted (mouse up aims down); 1 flips it while the aim key is held. */
 static int g_invert_aim = 1;
+static int g_free_aim = 1;
+static float g_aim_turn_scale = 0.05f;
 
 static void log_line(const char *fmt, ...) {
     if (!g_log) {
@@ -117,6 +121,10 @@ static void load_config(void) {
     }
     GetPrivateProfileStringA("mouse", "aim_key", "SPACE", value, sizeof value, path);
     g_aim_key = sote_parse_key(value, 0x20);
+    UINT scan = MapVirtualKeyA((UINT)g_aim_key, MAPVK_VK_TO_VSC);
+    g_aim_dik = scan ? scan : 0x39;
+    GetPrivateProfileStringA("mouse", "aim_mode", "hold", value, sizeof value, path);
+    g_aim.mode = (uint8_t)sote_parse_aim_mode(value, SOTE_AIM_HOLD);
     GetPrivateProfileStringA("mouse", "gameplay_flag", "0x766D4C", value, sizeof value, path);
     g_gameplay_flag = sote_parse_address(value, 0x766D4C);
     g_gameplay_value = (LONG)GetPrivateProfileIntA("mouse", "gameplay_value", 8, path);
@@ -129,8 +137,13 @@ static void load_config(void) {
     GetPrivateProfileStringA("mouse", "strafe_turn_scale", "0.06", value, sizeof value, path);
     g_strafe_turn_scale = sote_parse_float(value, 0.06f);
     g_invert_aim = GetPrivateProfileIntA("mouse", "invert_aim", 1, path) != 0;
+    g_free_aim = GetPrivateProfileIntA("mouse", "free_aim", 1, path) != 0;
+    GetPrivateProfileStringA("mouse", "aim_turn_scale", "0.05", value, sizeof value, path);
+    g_aim_turn_scale = sote_parse_float(value, 0.05f);
     GetPrivateProfileStringA("mouse", "turn_speed", "1", value, sizeof value, path);
     g_turn_speed = sote_parse_turn_speed(value, 1.0f);
+    log_line("config: aim_mode=%d aim_dik=0x%02lX free_aim=%d aim_turn_scale=%g", g_aim.mode,
+             (unsigned long)g_aim_dik, g_free_aim, (double)g_aim_turn_scale);
     log_line("config: aim_key=0x%02X gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
              "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g turn_speed=%g invert_aim=%d (from %s)",
              g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, (unsigned long)g_level_flag,
@@ -320,6 +333,72 @@ static void turn_while_strafing(LONG *mouse_x) {
     *mouse_x = 0;
 }
 
+/* The game reads these instead of its stick once the movement patch is in (docs/how-it-works.md#walking-while-aiming). */
+static volatile float g_walk[SOTE_WALK_VALUES];
+#define STICK_X 0x8A5C60 /* the game's stick X, which mouse X drives when not aiming */
+static float g_aim_turn;
+
+static int apply_move_patch(void) {
+    for (size_t i = 0; i < sote_move_patch_count; i++) {
+        const sote_code_patch *p = &sote_move_patches[i];
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery((LPCVOID)(uintptr_t)p->addr, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+            memcmp((const void *)(uintptr_t)p->addr, p->expect, p->len) != 0) {
+            log_line("movement patch skipped: code at 0x%08lX is not what was expected (different game version?)",
+                     (unsigned long)p->addr);
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < sote_move_patch_count; i++) {
+        const sote_code_patch *p = &sote_move_patches[i];
+        uint8_t bytes[6];
+        int n = sote_patch_bytes(p, (uint32_t)(uintptr_t)&g_walk[p->target], bytes);
+        BYTE *at = (BYTE *)(uintptr_t)p->addr;
+        DWORD old;
+        if (!n || !VirtualProtect(at, (SIZE_T)n, PAGE_EXECUTE_READWRITE, &old)) {
+            /* Earlier sites may already be patched; they only read our values, which stay valid. */
+            log_line("movement patch failed at 0x%08lX, error %lu", (unsigned long)p->addr,
+                     (unsigned long)GetLastError());
+            return 0;
+        }
+        memcpy(at, bytes, (size_t)n);
+        VirtualProtect(at, (SIZE_T)n, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), at, (SIZE_T)n);
+    }
+    log_line("movement patch applied (%u sites)", (unsigned)sote_move_patch_count);
+    return 1;
+}
+
+static int key_down(int vk) {
+    return (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+/* Runs on every mouse read: patches once on foot, then keeps the walk values current. While aiming (not
+   strafing, which turns by heading), mouse X turns Dash's body and is kept from the game, which would turn his head. */
+static void update_free_aim(LONG *mouse, int on_foot) {
+    static int tried;
+    if (!g_free_aim || !g_wasd_enabled) {
+        return;
+    }
+    if (!tried && on_foot) {
+        tried = 1;
+        g_key_state.walk_direct = (uint8_t)apply_move_patch();
+    }
+    if (!g_key_state.walk_direct) {
+        return;
+    }
+    int aiming = on_foot && (g_aim.mode == SOTE_AIM_HOLD ? aim_key_held() : g_aim.visible);
+    g_aim_turn = 0.0f;
+    if (aiming && !g_key_state.strafe_held) {
+        g_aim_turn = sote_aim_turn(mouse[0], g_aim_turn_scale, g_turn_speed);
+        mouse[0] = 0;
+    }
+    g_walk[SOTE_WALK_Y] = sote_walk_y(key_down('W'), key_down('S'));
+    float stick_x = *(volatile float *)(uintptr_t)STICK_X;
+    g_walk[SOTE_WALK_X] = sote_walk_x(key_down('A'), key_down('D'), g_aim_turn, stick_x);
+    g_walk[SOTE_TURN_X] = sote_turn_x(g_aim_turn, stick_x);
+}
+
 /* On-foot play reads mouse movement from the polled state; mouse Y there walks Dash, so it's dropped. */
 static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     HRESULT hr = ((get_state_fn)find_vtbl(self)->orig[DEV_GET_DEVICE_STATE])(self, size, data);
@@ -328,7 +407,10 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     int is_mouse = d && d->kind == DEV_MOUSE && SUCCEEDED(hr) && size >= 8;
     LONG raw_y = is_mouse ? ((const LONG *)data)[1] : 0;
     int on_foot = is_mouse && gameplay_active();
-    int aiming = on_foot && aim_key_held();
+    if (is_mouse) {
+        update_free_aim((LONG *)data, on_foot);
+    }
+    int aiming = on_foot && (g_aim.mode == SOTE_AIM_HOLD ? aim_key_held() : g_aim.visible);
     int drop = on_foot && !aiming;
     if (drop) {
         sote_drop_mouse_y_state(data, size);
@@ -393,10 +475,19 @@ static void push_pending(const di_object_data *src, uint32_t dik, int down) {
 /* The game reads keys as buffered DirectInput events (dwOfs is the DIK scan code).
    New events are rewritten into the queue, then as many queued events as fit go back into the game's buffer. */
 static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DWORD capacity) {
-    int on_foot = g_wasd_enabled && gameplay_active();
+    int playing = gameplay_active();
+    int on_foot = g_wasd_enabled && playing;
     for (DWORD i = 0; i < count; i++) {
         const di_object_data *it = (const di_object_data *)((const BYTE *)items + i * obj_size);
         int down = (it->dwData & 0x80) != 0;
+        if ((it->dwOfs & 0xFF) == g_aim_dik && g_aim.mode != SOTE_AIM_HOLD) {
+            int pass = sote_aim_key(&g_aim, down, playing);
+            log_key(g_aim_dik, down, pass ? "" : " -> aim mode");
+            if (pass) {
+                push_pending(it, g_aim_dik, down);
+            }
+            continue;
+        }
         sote_key_event out[3];
         int n = g_wasd_enabled ? sote_translate_key(&g_key_state, it->dwOfs, down, on_foot, out)
                                : sote_translate_key(NULL, it->dwOfs, down, 0, out);
@@ -421,6 +512,11 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
     di_object_data stamp = {0, 0, GetTickCount(), 0};
     for (int k = 0; k < m; k++) {
         push_pending(&stamp, strafe_out[k].dik, strafe_out[k].down);
+    }
+    sote_key_event aim_out[1];
+    if (sote_aim_reconcile(&g_aim, playing, g_aim_dik, aim_out)) {
+        log_line("aim %s (aim_mode %d)", aim_out[0].down ? "on" : "off", g_aim.mode);
+        push_pending(&stamp, aim_out[0].dik, aim_out[0].down);
     }
     if (g_key_state.weapon_tap) {
         g_key_state.weapon_tap = 0;

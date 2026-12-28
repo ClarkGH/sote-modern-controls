@@ -18,7 +18,7 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | 4 | A/D strafe left/right; E activates and the mouse wheel or R changes weapon (the game had those on A and W) | Done |
 | 5 | Turn with the mouse while strafing, without jitter | Done |
 | 6 | Mouse turn speed setting in the INI (`turn_speed`) | Done |
-| 7 | Always aim: mouse up/down aims while walking, without holding the aim key | In progress: holding Space aims, now non-inverted (`invert_aim`); aiming while walking needs deeper changes and is being worked on |
+| 7 | Always aim: mouse up/down aims while walking, without holding the aim key | Done: walk, strafe and turn while aiming (`free_aim`); Space aims non-inverted (`invert_aim`), held, toggled or always on (`aim_mode`) |
 | 8 | Vehicle and ship levels: confirm they keep the original controls | In progress: stages 1 and 3 keep the original controls; other levels unchecked |
 | 9 | Release: a zip with the DLL, INI and install steps | Planned |
 

@@ -85,6 +85,58 @@ long sote_scale_axis(long raw, float scale, float *remainder);
 #define SOTE_TURN_SPEED_MAX 10.0f
 float sote_parse_turn_speed(const char *text, float fallback);
 
+/* One change to the game's movement code (docs/how-it-works.md#walking-while-aiming). */
+typedef struct {
+    uint32_t addr;
+    uint8_t expect[6];
+    uint8_t len;
+    uint8_t patch[6];
+    uint8_t patch_len; /* 0: the last 4 bytes become the address of a mod value (see target) */
+    uint8_t target;    /* SOTE_WALK_Y, SOTE_WALK_X or SOTE_TURN_X, for patch_len 0 */
+} sote_code_patch;
+
+enum { SOTE_WALK_Y, SOTE_WALK_X, SOTE_TURN_X, SOTE_WALK_VALUES };
+
+extern const sote_code_patch sote_move_patches[];
+extern const size_t sote_move_patch_count;
+
+/* The bytes a site should hold once patched; operand is the address for patch_len 0 sites.
+   Returns how many bytes were written to out, or 0 if the entry is malformed. */
+int sote_patch_bytes(const sote_code_patch *p, uint32_t operand, uint8_t out[6]);
+
+/* Forward/back value the game reads instead of the stick: W and S, scaled to the original keyboard speed. */
+float sote_walk_y(int w, int s);
+
+/* Sideways value: A/D strafe at the original keyboard speed; otherwise aim_turn while aiming, else the real stick. */
+float sote_walk_x(int a, int d, float aim_turn, float stick_x);
+
+/* Turn value: aim_turn while aiming, else the real stick. A/D stay out of it: a strafe push read as a turn breaks
+   turning while strafing. */
+float sote_turn_x(float aim_turn, float stick_x);
+
+/* Body turn while aiming, from horizontal mouse movement, clamped to -1..1. */
+float sote_aim_turn(long mouse_x, float scale, float turn_speed);
+
+enum { SOTE_AIM_HOLD, SOTE_AIM_TOGGLE, SOTE_AIM_ALWAYS };
+
+/* Parses "hold", "toggle" or "always" (case ignored). Anything else returns fallback. */
+int sote_parse_aim_mode(const char *text, int fallback);
+
+/* Aim key state for toggle and always modes, where the mod holds the game's aim key itself. */
+typedef struct {
+    uint8_t mode;
+    uint8_t toggled;
+    uint8_t visible;     /* the game was sent a press it hasn't been sent the release of */
+    uint8_t passthrough; /* a press made off foot went to the game as is; its release must too */
+    uint8_t swallowed;   /* a press made on foot was kept from the game; its release must be too */
+} sote_aim;
+
+/* Handles a physical aim key event. Returns 1 if the event should reach the game unchanged. */
+int sote_aim_key(sote_aim *a, int down, int on_foot);
+
+/* Brings what the game sees of the aim key in line with the mode; writes at most one event and returns how many. */
+int sote_aim_reconcile(sote_aim *a, int on_foot, uint32_t dik, sote_key_event out[1]);
+
 /* True during on-foot play: the mode reads its on-foot value and the level kind reads its on-foot value. */
 int sote_on_foot(long mode, long mode_on_foot, long level, long level_on_foot);
 

@@ -295,3 +295,129 @@ float sote_parse_float(const char *text, float fallback) {
     }
     return v;
 }
+
+int sote_parse_aim_mode(const char *text, int fallback) {
+    static const char *const names[] = {"hold", "toggle", "always"};
+    if (!text) {
+        return fallback;
+    }
+    for (int m = 0; m < 3; m++) {
+        size_t i = 0;
+        while (text[i] && tolower((unsigned char)text[i]) == names[m][i]) {
+            i++;
+        }
+        if (!text[i] && !names[m][i]) {
+            return m;
+        }
+    }
+    return fallback;
+}
+
+int sote_aim_key(sote_aim *a, int down, int on_foot) {
+    if (!a || a->mode == SOTE_AIM_HOLD) {
+        return 1;
+    }
+    if (!down) {
+        if (a->passthrough) {
+            a->passthrough = 0;
+            return 1;
+        }
+        a->swallowed = 0;
+        return 0;
+    }
+    if (a->passthrough || a->swallowed) {
+        return a->passthrough; /* key repeat */
+    }
+    if (!on_foot) {
+        a->passthrough = 1;
+        return 1;
+    }
+    a->swallowed = 1;
+    if (a->mode == SOTE_AIM_TOGGLE) {
+        a->toggled = !a->toggled;
+    }
+    return 0;
+}
+
+int sote_aim_reconcile(sote_aim *a, int on_foot, uint32_t dik, sote_key_event out[1]) {
+    if (!a || a->mode == SOTE_AIM_HOLD || a->passthrough) {
+        return 0;
+    }
+    if (!on_foot) {
+        a->toggled = 0;
+    }
+    uint8_t want = on_foot && (a->mode == SOTE_AIM_ALWAYS || a->toggled);
+    if (want == a->visible) {
+        return 0;
+    }
+    a->visible = want;
+    out[0].dik = dik;
+    out[0].down = want;
+    return 1;
+}
+
+/* Stick reads (0x8A5C60 X, 0x8A5C64 Y) are pointed at mod values; jumps skip the game's "aiming roots Dash" tests. */
+#define READ_Y(a, op) {a, {op}, sizeof((uint8_t[]){op}), {0}, 0, SOTE_WALK_Y}
+#define READ_X(a, op) {a, {op}, sizeof((uint8_t[]){op}), {0}, 0, SOTE_WALK_X}
+#define READ_TURN(a, op) {a, {op}, sizeof((uint8_t[]){op}), {0}, 0, SOTE_TURN_X}
+#define MOV_Y 0xA1, 0x64, 0x5C, 0x8A, 0x00
+#define FLD_Y 0xD9, 0x05, 0x64, 0x5C, 0x8A, 0x00
+#define MOV_X 0xA1, 0x60, 0x5C, 0x8A, 0x00
+#define FLD_X 0xD9, 0x05, 0x60, 0x5C, 0x8A, 0x00
+#define NOP_JUMP(a, b1, b2) {a, {b1, b2}, 2, {0x90, 0x90}, 2, 0}
+
+const sote_code_patch sote_move_patches[] = {
+    READ_Y(0x448114, MOV_Y), READ_Y(0x448126, FLD_Y), READ_Y(0x448185, FLD_Y), READ_Y(0x4481EE, FLD_Y),
+    READ_X(0x4480D9, MOV_X), READ_X(0x4480EB, FLD_X), READ_TURN(0x448241, FLD_X), READ_TURN(0x4482A4, FLD_X),
+    READ_X(0x4482EF, FLD_X), READ_X(0x448335, FLD_X),
+    NOP_JUMP(0x4481AD, 0x75, 0x09), NOP_JUMP(0x448209, 0x75, 0x09), NOP_JUMP(0x448364, 0x75, 0x09),
+    NOP_JUMP(0x44825C, 0x75, 0x16), NOP_JUMP(0x4482BF, 0x75, 0x16),
+    {0x448322, {0x74, 0x03}, 2, {0xEB, 0x03}, 2, 0},
+};
+const size_t sote_move_patch_count = sizeof sote_move_patches / sizeof sote_move_patches[0];
+
+int sote_patch_bytes(const sote_code_patch *p, uint32_t operand, uint8_t out[6]) {
+    if (!p || !out || p->len == 0 || p->len > 6) {
+        return 0;
+    }
+    memcpy(out, p->expect, p->len);
+    if (p->patch_len) {
+        if (p->patch_len > p->len) {
+            return 0;
+        }
+        memcpy(out, p->patch, p->patch_len);
+    } else {
+        if (p->len < 5) {
+            return 0;
+        }
+        for (int i = 0; i < 4; i++) {
+            out[p->len - 4 + i] = (uint8_t)(operand >> (8 * i));
+        }
+    }
+    return p->len;
+}
+
+/* Game speed is min(1.7y^2, 1.7) forward and min(4x^3, 4) sideways; the arrow keys gave 1.0 and 1.6. */
+float sote_walk_y(int w, int s) {
+    return (float)((w != 0) - (s != 0)) * 0.767f;
+}
+
+float sote_walk_x(int a, int d, float aim_turn, float stick_x) {
+    int dir = (d != 0) - (a != 0);
+    if (dir) {
+        return (float)dir * 0.7368f;
+    }
+    return aim_turn != 0.0f ? aim_turn : stick_x;
+}
+
+float sote_turn_x(float aim_turn, float stick_x) {
+    return aim_turn != 0.0f ? aim_turn : stick_x;
+}
+
+float sote_aim_turn(long mouse_x, float scale, float turn_speed) {
+    float t = (float)mouse_x * scale * turn_speed;
+    if (!(t == t)) {
+        return 0.0f;
+    }
+    return t > 1.0f ? 1.0f : t < -1.0f ? -1.0f : t;
+}
