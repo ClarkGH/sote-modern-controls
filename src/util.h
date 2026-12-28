@@ -32,7 +32,20 @@ int sote_parse_key(const char *text, int fallback);
 /* Parses a hex address like "0x766D4C" (prefix required, case ignored). Anything else returns fallback. */
 uint32_t sote_parse_address(const char *text, uint32_t fallback);
 
-/* Maps the DirectInput scan code of W/A/S/D to the up/left/down/right arrow scan code. Returns 0 for any other key. */
-uint32_t sote_wasd_to_dik_arrow(uint32_t dik);
+/* WASD rewrite state. A press is only rewritten during on-foot play, and its release always matches the press. */
+typedef struct {
+    uint8_t translated[256];
+    uint8_t strafe_held; /* bit 0: A held, bit 1: D held */
+} sote_key_state;
+
+typedef struct {
+    uint32_t dik;
+    int down;
+} sote_key_event;
+
+/* Turns one DirectInput key event into the events the game should see; writes up to 3 into out and returns how many.
+   During on-foot play: W/S become the up/down arrows; A/D become the game's strafe key (A) held plus the
+   left/right arrow. Other keys, and W/A/S/D outside on-foot play, pass through unchanged. */
+int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, sote_key_event out[3]);
 
 #endif

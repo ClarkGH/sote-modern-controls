@@ -271,42 +271,67 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
 #define KEY_LOG_CAP 300
 #define DIK_NUMLOCK 0x45
 
-/* W/A/S/D whose press we rewrote; the release is rewritten too, even if a menu opened in between,
-   so an arrow can never stay stuck down. Indexed by DIK code. */
-static BYTE g_translated_down[256];
+#define PENDING_MAX 64
 
-/* The game reads keys as buffered DirectInput events (dwOfs is the DIK scan code). During on-foot play
-   W/A/S/D are rewritten to the arrows, which the game already uses for moving and strafing. */
-static void translate_keys(di_object_data *items, DWORD obj_size, DWORD count) {
+static sote_key_state g_key_state;
+/* Rewriting A/D can turn one event into two; extras that don't fit the game's buffer wait here for its next read. */
+static di_object_data g_pending[PENDING_MAX];
+static DWORD g_pending_count;
+
+static void log_key(DWORD dik, int down, const char *note) {
     static unsigned long lines;
+    if (dik != DIK_NUMLOCK && lines < KEY_LOG_CAP) {
+        lines++;
+        log_line("key 0x%02lX %s%s", (unsigned long)dik, down ? "down" : "up", note);
+    }
+}
+
+static void push_pending(const di_object_data *src, uint32_t dik, int down) {
+    if (g_pending_count >= PENDING_MAX) {
+        log_line("key queue full, dropping key 0x%02lX", (unsigned long)dik);
+        return;
+    }
+    di_object_data *ev = &g_pending[g_pending_count++];
+    *ev = *src;
+    ev->dwOfs = dik;
+    ev->dwData = down ? 0x80 : 0;
+}
+
+/* The game reads keys as buffered DirectInput events (dwOfs is the DIK scan code).
+   New events are rewritten into the queue, then as many queued events as fit go back into the game's buffer. */
+static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DWORD capacity) {
+    int on_foot = g_wasd_enabled && gameplay_active();
     for (DWORD i = 0; i < count; i++) {
-        di_object_data *it = (di_object_data *)((BYTE *)items + i * obj_size);
-        DWORD dik = it->dwOfs & 0xFF;
+        const di_object_data *it = (const di_object_data *)((const BYTE *)items + i * obj_size);
         int down = (it->dwData & 0x80) != 0;
-        uint32_t arrow = g_wasd_enabled ? sote_wasd_to_dik_arrow(dik) : 0;
-        int translate = arrow && (down ? gameplay_active() : g_translated_down[dik]);
-        if (arrow) {
-            g_translated_down[dik] = (BYTE)(down && translate);
-        }
-        if (dik != DIK_NUMLOCK && lines < KEY_LOG_CAP) {
-            lines++;
-            log_line("key 0x%02lX %s%s", (unsigned long)dik, down ? "down" : "up",
-                     translate ? " -> arrow" : "");
-        }
-        if (translate) {
-            it->dwOfs = arrow;
+        sote_key_event out[3];
+        int n = g_wasd_enabled ? sote_translate_key(&g_key_state, it->dwOfs, down, on_foot, out)
+                               : sote_translate_key(NULL, it->dwOfs, down, 0, out);
+        int changed = n != 1 || out[0].dik != (it->dwOfs & 0xFF);
+        log_key(it->dwOfs & 0xFF, down, changed ? " -> rewritten" : "");
+        for (int k = 0; k < n; k++) {
+            push_pending(it, out[k].dik, out[k].down);
         }
     }
+    DWORD written = g_pending_count < capacity ? g_pending_count : capacity;
+    for (DWORD i = 0; i < written; i++) {
+        memcpy((BYTE *)items + i * obj_size, &g_pending[i], sizeof(di_object_data));
+    }
+    g_pending_count -= written;
+    memmove(g_pending, g_pending + written, g_pending_count * sizeof(di_object_data));
+    return written;
 }
 
 static HRESULT WINAPI hook_dev_get_data(void *self, DWORD obj_size, di_object_data *items, DWORD *inout,
                                         DWORD flags) {
+    DWORD capacity = inout ? *inout : 0;
     HRESULT hr = ((get_data_fn)find_vtbl(self)->orig[DEV_GET_DEVICE_DATA])(self, obj_size, items, inout, flags);
     EnterCriticalSection(&g_lock);
     tracked_device *d = find_device(self);
-    DWORD count = (SUCCEEDED(hr) && inout) ? *inout : 0;
-    if (d && d->kind == DEV_KEYBOARD && items && obj_size >= sizeof(di_object_data)) {
-        translate_keys(items, obj_size, count);
+    /* flags 0 only: a peek (DIGDD_PEEK) must not consume our queue. */
+    if (d && d->kind == DEV_KEYBOARD && SUCCEEDED(hr) && items && inout && flags == 0 &&
+        obj_size >= sizeof(di_object_data)) {
+        *inout = rewrite_keys(items, obj_size, *inout, capacity);
     }
     LeaveCriticalSection(&g_lock);
     return hr;

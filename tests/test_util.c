@@ -80,18 +80,70 @@ static void test_parse_address(void) {
     CHECK(sote_parse_address(NULL, 1) == 1);
 }
 
-static void test_wasd_to_dik_arrow(void) {
-    CHECK(sote_wasd_to_dik_arrow(0x11) == 0xC8);
-    CHECK(sote_wasd_to_dik_arrow(0x1E) == 0xCB);
-    CHECK(sote_wasd_to_dik_arrow(0x1F) == 0xD0);
-    CHECK(sote_wasd_to_dik_arrow(0x20) == 0xCD);
-    CHECK(sote_wasd_to_dik_arrow(0xC8) == 0);
-    CHECK(sote_wasd_to_dik_arrow(0x2F) == 0);
-    CHECK(sote_wasd_to_dik_arrow(0) == 0);
+static int run(sote_key_state *st, uint32_t dik, int down, int on_foot, sote_key_event out[3]) {
+    return sote_translate_key(st, dik, down, on_foot, out);
+}
+
+static void test_translate_w_s(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    CHECK(run(&st, 0x11, 1, 1, out) == 1 && out[0].dik == 0xC8 && out[0].down == 1);
+    CHECK(run(&st, 0x11, 0, 1, out) == 1 && out[0].dik == 0xC8 && out[0].down == 0);
+    CHECK(run(&st, 0x1F, 1, 1, out) == 1 && out[0].dik == 0xD0 && out[0].down == 1);
+}
+
+static void test_translate_strafe(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    /* A down: strafe key A held, then left arrow. */
+    CHECK(run(&st, 0x1E, 1, 1, out) == 2);
+    CHECK(out[0].dik == 0x1E && out[0].down == 1 && out[1].dik == 0xCB && out[1].down == 1);
+    /* D down while A held: only the right arrow, A is already down. */
+    CHECK(run(&st, 0x20, 1, 1, out) == 1 && out[0].dik == 0xCD && out[0].down == 1);
+    /* A up while D held: left arrow up, strafe key stays down. */
+    CHECK(run(&st, 0x1E, 0, 1, out) == 1 && out[0].dik == 0xCB && out[0].down == 0);
+    /* D up: right arrow up, then strafe key released. */
+    CHECK(run(&st, 0x20, 0, 1, out) == 2);
+    CHECK(out[0].dik == 0xCD && out[0].down == 0 && out[1].dik == 0x1E && out[1].down == 0);
+    CHECK(st.strafe_held == 0);
+}
+
+static void test_translate_repeat_down_ignored(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    CHECK(run(&st, 0x20, 1, 1, out) == 2);
+    CHECK(run(&st, 0x20, 1, 1, out) == 0);
+}
+
+static void test_translate_menu_and_stuck_keys(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    /* In a menu, W passes through. */
+    CHECK(run(&st, 0x11, 1, 0, out) == 1 && out[0].dik == 0x11 && out[0].down == 1);
+    CHECK(run(&st, 0x11, 0, 0, out) == 1 && out[0].dik == 0x11);
+    /* Pressed in play, released in a menu: the release still matches the press. */
+    CHECK(run(&st, 0x11, 1, 1, out) == 1 && out[0].dik == 0xC8);
+    CHECK(run(&st, 0x11, 0, 0, out) == 1 && out[0].dik == 0xC8 && out[0].down == 0);
+    /* Pressed in a menu, released in play: passes through untranslated. */
+    CHECK(run(&st, 0x1E, 1, 0, out) == 1 && out[0].dik == 0x1E);
+    CHECK(run(&st, 0x1E, 0, 1, out) == 1 && out[0].dik == 0x1E && out[0].down == 0);
+    CHECK(st.strafe_held == 0);
+}
+
+static void test_translate_other_keys(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    CHECK(run(&st, 0x01, 1, 1, out) == 1 && out[0].dik == 0x01 && out[0].down == 1);
+    CHECK(run(&st, 0xCB, 1, 1, out) == 1 && out[0].dik == 0xCB);
+    CHECK(sote_translate_key(NULL, 0x11, 1, 1, out) == 1 && out[0].dik == 0x11);
 }
 
 int main(void) {
-    test_wasd_to_dik_arrow();
+    test_translate_w_s();
+    test_translate_strafe();
+    test_translate_repeat_down_ignored();
+    test_translate_menu_and_stuck_keys();
+    test_translate_other_keys();
     test_parse_address();
     test_parse_key();
     test_format_guid();

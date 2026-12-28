@@ -17,7 +17,7 @@ Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
 | Mouse up/down | walks Dash forward/back | ignored, unless V (aim) is held |
 | Mouse up/down while holding V | aims up/down | unchanged |
 | W / S | — | forward / back (sent as the up/down arrows) |
-| A / D | — | strafe left / right (sent as the left/right arrows) |
+| A / D | A + mouse strafes | strafe left / right (sent as A held + the left/right arrow) |
 | Menus | mouse works | unchanged |
 
 The game uses the same mouse movement for menus and walking. The DLL tells them apart by reading one game value that is 8 during on-foot play (`gameplay_flag` and `gameplay_value` in the INI), so vehicle levels and menus keep the original controls.
@@ -28,7 +28,12 @@ DirectInput objects are COM objects: each one points to a table of function poin
 
 Patching the table in place, instead of wrapping each object, is less code. The catch is that every object sharing the table gets hooked, so the originals are stored per table and devices are told apart by pointer.
 
-The game reads keys as buffered DirectInput events, each carrying a scan code. During on-foot play the DLL changes the scan code of W/A/S/D events to the arrow keys', which the game already uses for moving and strafing. A key whose press was rewritten also has its release rewritten, even if a menu opened in between, so an arrow can never stay stuck down.
+The game reads keys as buffered DirectInput events, each carrying a scan code. In the original mouse scheme A is a "strafe while held" key, and A + left/right arrow strafes. So during on-foot play the DLL rewrites:
+
+- W / S into the up / down arrows.
+- A into "A held + left arrow" and D into "A held + right arrow". A stays held while either is down.
+
+One key event can become two, so extras that don't fit the game's buffer wait for its next read. A key whose press was rewritten also has its release rewritten, even if a menu opened in between, so nothing stays stuck down.
 
 ## Settings
 
@@ -49,7 +54,7 @@ If `gameplay_flag` can't be read safely, the DLL drops mouse Y everywhere instea
 2. **Drop mouse Y during on-foot play unless aiming.** Done.
    - **Later: always aiming.** Hold "aim" for the player so mouse Y always pitches. Depends on whether aim mode still lets Dash walk.
 3. **Mouse turning.** Scale mouse X by a sensitivity setting.
-4. **WASD.** W/S forward/back and A/D strafe, by rewriting them to the arrow keys.
+4. **WASD.** W/S forward/back via the arrows; A/D strafe via the game's strafe key plus an arrow.
 5. **Mouse aim pitch.** Needs research.
 
 ## Testing

@@ -87,18 +87,52 @@ uint32_t sote_parse_address(const char *text, uint32_t fallback) {
 }
 
 
-/* DirectInput scan codes (DIK_*): W 0x11, A 0x1E, S 0x1F, D 0x20; arrows Up 0xC8, Left 0xCB, Down 0xD0, Right 0xCD. */
-uint32_t sote_wasd_to_dik_arrow(uint32_t dik) {
-    switch (dik) {
-    case 0x11:
-        return 0xC8;
-    case 0x1E:
-        return 0xCB;
-    case 0x1F:
-        return 0xD0;
-    case 0x20:
-        return 0xCD;
-    default:
-        return 0;
+/* DirectInput scan codes (DIK_*). */
+enum { DIK_W = 0x11, DIK_A = 0x1E, DIK_S = 0x1F, DIK_D = 0x20, DIK_UP = 0xC8, DIK_LEFT = 0xCB, DIK_RIGHT = 0xCD, DIK_DOWN = 0xD0 };
+
+int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, sote_key_event out[3]) {
+    dik &= 0xFF;
+    int is_wasd = dik == DIK_W || dik == DIK_A || dik == DIK_S || dik == DIK_D;
+    if (!st || !is_wasd) {
+        out[0].dik = dik;
+        out[0].down = down;
+        return 1;
     }
+    int translate = down ? on_foot : st->translated[dik];
+    st->translated[dik] = (uint8_t)(down && translate);
+    if (!translate) {
+        out[0].dik = dik;
+        out[0].down = down;
+        return 1;
+    }
+    if (dik == DIK_W || dik == DIK_S) {
+        out[0].dik = dik == DIK_W ? DIK_UP : DIK_DOWN;
+        out[0].down = down;
+        return 1;
+    }
+    /* A is the game's strafe key: it stays held while either A or D is, and the arrow picks the direction. */
+    uint8_t bit = dik == DIK_A ? 1 : 2;
+    uint32_t arrow = dik == DIK_A ? DIK_LEFT : DIK_RIGHT;
+    int n = 0;
+    if (down) {
+        if (st->strafe_held & bit) {
+            return 0;
+        }
+        if (!st->strafe_held) {
+            out[n].dik = DIK_A;
+            out[n++].down = 1;
+        }
+        st->strafe_held |= bit;
+        out[n].dik = arrow;
+        out[n++].down = 1;
+    } else {
+        out[n].dik = arrow;
+        out[n++].down = 0;
+        st->strafe_held &= (uint8_t)~bit;
+        if (!st->strafe_held) {
+            out[n].dik = DIK_A;
+            out[n++].down = 0;
+        }
+    }
+    return n;
 }
