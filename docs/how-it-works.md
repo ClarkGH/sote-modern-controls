@@ -1,10 +1,11 @@
 # How it works
 
-Windows games load system libraries by name. If a file called `dinput.dll` sits next to the game, it can be loaded instead of the real one. Ours loads the real library itself, passes every call through, and changes the input on the way back.
+Windows games load system libraries by name. If a file called `dinput.dll` sits next to the game, it can be loaded instead of the real one. Ours loads the real library itself, passes every call through, and changes the input on the way back. To let Dash move while aiming it also edits a few spots of the game's movement code in memory ([how](#walking-while-aiming)); the files on disk stay untouched.
 
 ```
 Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
-                 │ rewrites mouse Y and W/A/S/D
+                 │ rewrites mouse Y and W/A/S/D,
+                 │ lets Dash move while aiming
                  ▼
           sote-modern-controls.log
 ```
@@ -36,6 +37,8 @@ The game reads keys as buffered DirectInput events, each carrying a scan code. I
 
 - W / S into the up / down arrows.
 - A into "A held + left arrow" and D into "A held + right arrow". A stays held while either is down.
+
+With `free_aim` on (the default), the arrows are left out: W/S/A/D reach the game's movement code directly ([how](#walking-while-aiming)), and only A is still held as the strafe modifier.
 
 One key event can become two, so extras that don't fit the game's buffer wait for its next read. A key whose press was rewritten also has its release rewritten, even if a menu opened in between, so nothing stays stuck down.
 
