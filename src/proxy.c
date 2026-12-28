@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -60,11 +61,12 @@ static uint32_t g_gameplay_flag = 0x766D4C;
 static LONG g_gameplay_value = 8;
 
 static sote_key_state g_key_state;
-/* Strafe + turn: while strafing and the mouse moves, frames alternate between strafing (A held) and turning
-   (A released). Mouse X from strafe frames is saved in g_turn_accum and sent on the next turn frame. */
-static int g_turn_frame;
-static LONG g_turn_accum;
-#define TURN_ACCUM_LIMIT 100000
+/* Weapon change is the game's W, which now walks; the mouse wheel sends it instead. */
+static sote_wheel g_wheel;
+/* Holding the strafe key makes the game's mouse strafe instead of turn, and Dash keeps the heading saved when
+   the strafe began (in data04.dll, degrees 0..360; a right turn lowers it). The DLL turns that saved heading. */
+static uint32_t g_strafe_heading = 0x100177CC;
+static float g_strafe_turn_scale = 0.06f;
 
 static void log_line(const char *fmt, ...) {
     if (!g_log) {
@@ -111,8 +113,14 @@ static void load_config(void) {
     g_gameplay_flag = sote_parse_address(value, 0x766D4C);
     g_gameplay_value = (LONG)GetPrivateProfileIntA("mouse", "gameplay_value", 8, path);
     g_wasd_enabled = GetPrivateProfileIntA("keys", "wasd", 1, path) != 0;
-    log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld wasd=%s (from %s)", g_aim_key,
-             (unsigned long)g_gameplay_flag, g_gameplay_value, g_wasd_enabled ? "on" : "off", path);
+    GetPrivateProfileStringA("mouse", "strafe_heading", "0x100177CC", value, sizeof value, path);
+    g_strafe_heading = sote_parse_address(value, 0x100177CC);
+    GetPrivateProfileStringA("mouse", "strafe_turn_scale", "0.06", value, sizeof value, path);
+    g_strafe_turn_scale = sote_parse_float(value, 0.06f);
+    log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld wasd=%s strafe_heading=0x%08lX "
+             "strafe_turn_scale=%g (from %s)",
+             g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, g_wasd_enabled ? "on" : "off",
+             (unsigned long)g_strafe_heading, (double)g_strafe_turn_scale, path);
 }
 
 static hooked_vtbl *find_vtbl(void *obj) {
@@ -251,6 +259,45 @@ static HRESULT WINAPI hook_dev_acquire(void *self) {
     return hr;
 }
 
+/* True if addr holds committed, writable memory for one float. The heading lives in a DLL the game loads
+   itself, so this is asked each time rather than once. */
+static int writable_float(uint32_t addr) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!addr || !VirtualQuery((void *)(uintptr_t)addr, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+        (mbi.Protect & PAGE_GUARD)) {
+        return 0;
+    }
+    DWORD p = mbi.Protect & 0xFF;
+    if (p != PAGE_READWRITE && p != PAGE_EXECUTE_READWRITE && p != PAGE_WRITECOPY &&
+        p != PAGE_EXECUTE_WRITECOPY) {
+        return 0;
+    }
+    return addr + sizeof(float) <= (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+}
+
+/* Moves mouse X into the saved strafe heading and zeroes it, so the game doesn't strafe with it too. */
+static void turn_while_strafing(LONG *mouse_x) {
+    static int warned;
+    if (*mouse_x == 0) {
+        return;
+    }
+    if (!writable_float(g_strafe_heading)) {
+        if (!warned) {
+            warned = 1;
+            log_line("strafe heading 0x%08lX not usable; no turning while strafing", (unsigned long)g_strafe_heading);
+        }
+        return;
+    }
+    volatile float *heading = (volatile float *)(uintptr_t)g_strafe_heading;
+    /* NaN means the value doesn't look like a heading, in case the address means something else here. */
+    float next = sote_turn_heading(*heading, *mouse_x, g_strafe_turn_scale);
+    if (isnan(next)) {
+        return;
+    }
+    *heading = next;
+    *mouse_x = 0;
+}
+
 /* On-foot play reads mouse movement from the polled state; mouse Y there walks Dash, so it's dropped. */
 static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     HRESULT hr = ((get_state_fn)find_vtbl(self)->orig[DEV_GET_DEVICE_STATE])(self, size, data);
@@ -263,20 +310,12 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     if (drop) {
         sote_drop_mouse_y_state(data, size);
     }
-    if (is_mouse) {
-        LONG *x = (LONG *)data;
-        if (g_turn_frame || !g_key_state.strafe_held) {
-            *x += g_turn_accum;
-            g_turn_accum = 0;
-        } else {
-            g_turn_accum += *x;
-            if (g_turn_accum > TURN_ACCUM_LIMIT) {
-                g_turn_accum = TURN_ACCUM_LIMIT;
-            } else if (g_turn_accum < -TURN_ACCUM_LIMIT) {
-                g_turn_accum = -TURN_ACCUM_LIMIT;
-            }
-            *x = 0;
-        }
+    if (on_foot && g_key_state.strafe_held) {
+        turn_while_strafing((LONG *)data);
+    }
+    if (on_foot && g_wasd_enabled && size >= 12 && ((const LONG *)data)[2] != 0) {
+        sote_wheel_add(&g_wheel, ((const LONG *)data)[2]);
+        log_line("wheel %ld: weapon change queued", ((const LONG *)data)[2]);
     }
     if (d && sote_should_log(++d->state_calls)) {
         if (is_mouse) {
@@ -332,19 +371,31 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
         DWORD dik = it->dwOfs & 0xFF;
         int changed = n != 1 || out[0].dik != dik;
         log_key(dik, down, changed ? " -> rewritten" : "");
-        /* Rewritten A/D only update g_key_state.strafe_held; the strafe keys are sent by the reconcile below. */
-        int strafe_input = (dik == 0x1E || dik == 0x20) && changed;
+        /* Rewritten A/D/E/R only update g_key_state; A and the arrows are sent by the reconcile below, so E and
+           strafing share one A without releasing it under each other, and R joins the wheel's W taps. */
+        int strafe_input = (dik == 0x1E || dik == 0x20 || dik == 0x12 || dik == 0x13) && changed;
         for (int k = 0; k < n && !strafe_input; k++) {
             push_pending(it, out[k].dik, out[k].down);
         }
     }
     static sote_strafe_keys visible;
-    g_turn_frame = g_key_state.strafe_held && g_turn_accum != 0 ? !g_turn_frame : 0;
     sote_key_event strafe_out[3];
-    int m = sote_strafe_reconcile(&visible, sote_strafe_target(g_key_state.strafe_held, g_turn_frame), strafe_out);
+    int m = sote_strafe_reconcile(&visible, sote_strafe_target(g_key_state.strafe_held, g_key_state.activate_tap), strafe_out);
+    g_key_state.activate_tap = 0; /* A went down this read (or was already down); next read lets it up */
     di_object_data stamp = {0, 0, GetTickCount(), 0};
     for (int k = 0; k < m; k++) {
         push_pending(&stamp, strafe_out[k].dik, strafe_out[k].down);
+    }
+    if (g_key_state.weapon_tap) {
+        g_key_state.weapon_tap = 0;
+        sote_wheel_add(&g_wheel, 120);
+    }
+    if (!on_foot) {
+        g_wheel.pending = 0; /* a release still due is sent below */
+    }
+    sote_key_event wheel_ev;
+    if (sote_wheel_next(&g_wheel, &wheel_ev)) {
+        push_pending(&stamp, wheel_ev.dik, wheel_ev.down);
     }
     DWORD written = g_pending_count < capacity ? g_pending_count : capacity;
     for (DWORD i = 0; i < written; i++) {

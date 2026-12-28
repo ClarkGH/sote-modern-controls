@@ -36,6 +36,8 @@ uint32_t sote_parse_address(const char *text, uint32_t fallback);
 typedef struct {
     uint8_t translated[256];
     uint8_t strafe_held; /* bit 0: A held, bit 1: D held */
+    uint8_t activate_tap; /* E pressed: tap A (activate) on the next key read; the caller clears it once sent */
+    uint8_t weapon_tap;   /* R pressed: tap W (weapon change); the caller queues it and clears this */
 } sote_key_state;
 
 typedef struct {
@@ -45,7 +47,7 @@ typedef struct {
 
 /* Turns one DirectInput key event into the events the game should see; writes up to 3 into out and returns how many.
    During on-foot play: W/S become the up/down arrows; A/D become the game's strafe key (A) held plus the
-   left/right arrow. Other keys, and W/A/S/D outside on-foot play, pass through unchanged. */
+   left/right arrow; E becomes a tap of A (activate); R becomes a tap of W (weapon change). Other keys, and W/A/S/D/E/R outside on-foot play, pass through unchanged. */
 int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, sote_key_event out[3]);
 
 /* What the game currently sees (or should see) of the strafe key A and the left/right arrows. */
@@ -53,11 +55,35 @@ typedef struct {
     uint8_t a, left, right;
 } sote_strafe_keys;
 
-/* What the game should see this frame: the held A/D keys, or nothing on a turn frame (A released, so mouse X turns). */
-sote_strafe_keys sote_strafe_target(uint8_t strafe_held, int turn_frame);
+/* What the game should see of A and the arrows for the held A/D keys and a pending activate tap. */
+sote_strafe_keys sote_strafe_target(uint8_t strafe_held, uint8_t activate_tap);
 
 /* Emits the events that move visible to target and updates visible; writes up to 3 into out, returns how many.
    Presses go A first, then the arrow; releases go arrow first, then A, so an arrow alone never turns Dash. */
 int sote_strafe_reconcile(sote_strafe_keys *visible, sote_strafe_keys target, sote_key_event out[3]);
+
+/* Mouse wheel to weapon change (the game's W). Taps are queued from mouse reads and sent on keyboard reads:
+   W down on one read, W up on the next, so the game sees each press. */
+#define SOTE_WHEEL_MAX_TAPS 3
+typedef struct {
+    uint8_t pending; /* taps not yet sent, at most SOTE_WHEEL_MAX_TAPS */
+    uint8_t down;    /* W down was sent and its release is due */
+} sote_wheel;
+
+/* Queues one tap per wheel notch (120 units; any smaller nonzero movement counts as one), either direction. */
+void sote_wheel_add(sote_wheel *w, int32_t wheel_delta);
+
+/* Writes the next W event, if any, into out and returns 1; returns 0 when there's nothing to send. */
+int sote_wheel_next(sote_wheel *w, sote_key_event *out);
+
+/* Wraps an angle in degrees into [-180, 180). NaN and infinity come back unchanged. */
+float sote_wrap_degrees(float deg);
+
+/* Turns a heading in [0, 360] by mouse X (right lowers it), wrapped into [0, 360). Returns NaN if heading
+   isn't a finite value in that range, so the caller leaves it alone. */
+float sote_turn_heading(float heading, long mouse_x, float scale);
+
+/* Parses a decimal number like "0.15" or "-2". Anything else (empty, junk, trailing text) returns fallback. */
+float sote_parse_float(const char *text, float fallback);
 
 #endif

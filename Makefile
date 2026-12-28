@@ -14,7 +14,7 @@ test: build/test_util
 	./build/test_util
 
 build/test_util: tests/test_util.c src/util.c src/util.h
-	$(CC) $(CFLAGS) -o $@ tests/test_util.c src/util.c
+	$(CC) $(CFLAGS) -o $@ tests/test_util.c src/util.c -lm
 
 clean:
 	rm -f build/dinput.dll build/test_util

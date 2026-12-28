@@ -16,8 +16,10 @@ Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
 | Mouse left/right | turns Dash | unchanged |
 | Mouse up/down | walks Dash forward/back | ignored, unless V (aim) is held |
 | Mouse up/down while holding V | aims up/down | unchanged |
-| W / S | — | forward / back (sent as the up/down arrows) |
-| A / D | A + mouse strafes | strafe left / right (sent as A held + the left/right arrow) |
+| W / S | W changes weapon | forward / back (sent as the up/down arrows) |
+| Mouse wheel / R | — | weapon change (a quick tap of W) |
+| A / D | A activates; A + mouse strafes | strafe left / right (sent as A held + the left/right arrow) |
+| E | — | activate (a quick tap of A, since A/D now strafe and holding A is the strafe modifier) |
 | Mouse left/right while strafing | strafes | turns ([how](#turning-while-strafing)) |
 | Menus | mouse works | unchanged |
 
@@ -45,20 +47,19 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 | `mouse` | `aim_key` | `V` | Holding it lets mouse up/down through, for aiming |
 | `mouse` | `gameplay_flag` | `0x766D4C` | Game value that identifies on-foot play |
 | `mouse` | `gameplay_value` | `8` | What that value reads during on-foot play |
-| `keys` | `wasd` | `1` | `0` turns off the W/A/S/D mapping |
+| `mouse` | `strafe_heading` | `0x100177CC` | Dash's heading while strafing, in the game's `data04.dll` |
+| `mouse` | `strafe_turn_scale` | `0.06` | Degrees of turn per unit of mouse movement while strafing |
+| `keys` | `wasd` | `1` | `0` turns off the W/A/S/D, E, R and mouse wheel mapping |
 
 If `gameplay_flag` can't be read safely, the DLL drops mouse Y everywhere instead of guessing.
 
 ## Turning while strafing
 
-Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While A/D are held and the mouse moves left/right, the DLL alternates frames:
+Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While strafing, Dash faces the heading saved when the strafe began (`strafe_heading`, 0–360 degrees). While A/D are held, the DLL keeps A held and turns Dash itself: it moves your mouse left/right into that saved heading and hides the movement from the game, so it doesn't strafe with it too. `strafe_turn_scale` sets the turn speed.
 
-| Frame | Game sees | Mouse left/right |
-|---|---|---|
-| Strafe | A held + arrow | saved, not sent |
-| Turn | A and arrow released | everything saved so far, plus this frame's |
+Dash's on-screen angle can't be used for this: the game rebuilds it from the saved heading every frame. The DLL only writes the heading if the memory is there and still holds a plausible heading, and only during on-foot play.
 
-Turning keeps its full speed; strafing runs at about half speed only while you're turning. With no mouse movement, every frame strafes. The game reads the keyboard just before the mouse each frame, so the keyboard read picks the frame type.
+An earlier version alternated strafe and turn frames instead. It worked but flickered, because releasing A ~30 times a second keeps dropping the game out of strafe mode.
 
 ## Slices
 

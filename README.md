@@ -15,8 +15,8 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | 1 | Proxy that loads under Proton and logs | Done |
 | 2 | Mouse up/down no longer walks Dash during on-foot play; menus and V-aiming keep it | Done |
 | 3 | W/S walk forward/back | Done |
-| 4 | A/D strafe left/right | Done |
-| 5 | Turn with the mouse while strafing | Built, waiting on in-game test |
+| 4 | A/D strafe left/right; E activates and the mouse wheel or R changes weapon (the game had those on A and W) | Done; E, R and wheel waiting on one play |
+| 5 | Turn with the mouse while strafing, without jitter | Done |
 | 6 | Mouse turn speed setting in the INI | Planned |
 | 7 | Always aim: mouse up/down aims without holding V | Planned; first check whether aiming still lets Dash walk |
 | 8 | Vehicle and ship levels: confirm they keep the original controls | Planned; check each level once |
@@ -45,7 +45,8 @@ make        # builds build/dinput.dll
    ```
    This tells Proton to load our DLL first and fall back to its own.
 3. Optional: copy `sote-modern-controls.ini` into `Sdata/` too, to change settings (see the comments inside).
-4. Play. A log is written to `Sdata/sote-modern-controls.log`.
+4. In the game's controls options, use the **Default** control scheme. The mod sends the keys that scheme expects, so other schemes (like Traditional) break strafing.
+5. Play. A log is written to `Sdata/sote-modern-controls.log`.
 
 To uninstall, delete `Sdata/dinput.dll` (and the INI, if you copied it) and clear the launch options.
 

@@ -1,6 +1,8 @@
 #include "util.h"
 
 #include <ctype.h>
+#include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -88,11 +90,11 @@ uint32_t sote_parse_address(const char *text, uint32_t fallback) {
 
 
 /* DirectInput scan codes (DIK_*). */
-enum { DIK_W = 0x11, DIK_A = 0x1E, DIK_S = 0x1F, DIK_D = 0x20, DIK_UP = 0xC8, DIK_LEFT = 0xCB, DIK_RIGHT = 0xCD, DIK_DOWN = 0xD0 };
+enum { DIK_W = 0x11, DIK_E = 0x12, DIK_R = 0x13, DIK_A = 0x1E, DIK_S = 0x1F, DIK_D = 0x20, DIK_UP = 0xC8, DIK_LEFT = 0xCB, DIK_RIGHT = 0xCD, DIK_DOWN = 0xD0 };
 
 int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, sote_key_event out[3]) {
     dik &= 0xFF;
-    int is_wasd = dik == DIK_W || dik == DIK_A || dik == DIK_S || dik == DIK_D;
+    int is_wasd = dik == DIK_W || dik == DIK_A || dik == DIK_S || dik == DIK_D || dik == DIK_E || dik == DIK_R;
     if (!st || !is_wasd) {
         out[0].dik = dik;
         out[0].down = down;
@@ -108,6 +110,26 @@ int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, 
     if (dik == DIK_W || dik == DIK_S) {
         out[0].dik = dik == DIK_W ? DIK_UP : DIK_DOWN;
         out[0].down = down;
+        return 1;
+    }
+    /* W is also the game's mouse-walk modifier, so R asks for a tap rather than holding it. */
+    if (dik == DIK_R) {
+        if (!down) {
+            return 0;
+        }
+        st->weapon_tap = 1;
+        out[0].dik = DIK_W;
+        out[0].down = 1;
+        return 1;
+    }
+    /* A is also the game's strafe modifier, so holding it while E is held would strafe: E only taps it. */
+    if (dik == DIK_E) {
+        if (!down) {
+            return 0;
+        }
+        st->activate_tap = 1;
+        out[0].dik = DIK_A;
+        out[0].down = 1;
         return 1;
     }
     /* A is the game's strafe key: it stays held while either A or D is, and the arrow picks the direction. */
@@ -137,13 +159,11 @@ int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, 
     return n;
 }
 
-sote_strafe_keys sote_strafe_target(uint8_t strafe_held, int turn_frame) {
+sote_strafe_keys sote_strafe_target(uint8_t strafe_held, uint8_t activate_tap) {
     sote_strafe_keys t = {0, 0, 0};
-    if (!turn_frame) {
-        t.a = strafe_held != 0;
-        t.left = (strafe_held & 1) != 0;
-        t.right = (strafe_held & 2) != 0;
-    }
+    t.a = strafe_held != 0 || activate_tap != 0;
+    t.left = (strafe_held & 1) != 0;
+    t.right = (strafe_held & 2) != 0;
     return t;
 }
 
@@ -174,4 +194,65 @@ int sote_strafe_reconcile(sote_strafe_keys *visible, sote_strafe_keys target, so
     }
     *visible = target;
     return n;
+}
+
+void sote_wheel_add(sote_wheel *w, int32_t wheel_delta) {
+    if (!w || wheel_delta == 0) {
+        return;
+    }
+    int64_t mag = wheel_delta < 0 ? -(int64_t)wheel_delta : wheel_delta;
+    int64_t notches = mag / 120 > 0 ? mag / 120 : 1;
+    int64_t total = w->pending + notches;
+    w->pending = (uint8_t)(total > SOTE_WHEEL_MAX_TAPS ? SOTE_WHEEL_MAX_TAPS : total);
+}
+
+int sote_wheel_next(sote_wheel *w, sote_key_event *out) {
+    if (!w || !out) {
+        return 0;
+    }
+    if (w->down) {
+        w->down = 0;
+        out->dik = DIK_W;
+        out->down = 0;
+        return 1;
+    }
+    if (w->pending) {
+        w->pending--;
+        w->down = 1;
+        out->dik = DIK_W;
+        out->down = 1;
+        return 1;
+    }
+    return 0;
+}
+
+float sote_wrap_degrees(float deg) {
+    if (!isfinite(deg)) {
+        return deg;
+    }
+    float w = fmodf(deg + 180.0f, 360.0f);
+    if (w < 0) {
+        w += 360.0f;
+    }
+    return w - 180.0f;
+}
+
+float sote_turn_heading(float heading, long mouse_x, float scale) {
+    if (!isfinite(heading) || heading < 0.0f || heading > 360.0f) {
+        return NAN;
+    }
+    float w = sote_wrap_degrees(heading - (float)mouse_x * scale);
+    return w < 0.0f ? w + 360.0f : w;
+}
+
+float sote_parse_float(const char *text, float fallback) {
+    if (!text || !text[0]) {
+        return fallback;
+    }
+    char *end;
+    float v = strtof(text, &end);
+    if (end == text || *end != '\0' || !isfinite(v)) {
+        return fallback;
+    }
+    return v;
 }

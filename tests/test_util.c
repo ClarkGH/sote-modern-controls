@@ -1,5 +1,6 @@
 #include "../src/util.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -138,15 +139,127 @@ static void test_translate_other_keys(void) {
     CHECK(sote_translate_key(NULL, 0x11, 1, 1, out) == 1 && out[0].dik == 0x11);
 }
 
+static void test_translate_activate(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    /* On foot, pressing E taps the game's activate key A; releasing E sends nothing. */
+    CHECK(run(&st, 0x12, 1, 1, out) == 1 && out[0].dik == 0x1E && out[0].down == 1);
+    CHECK(st.activate_tap == 1);
+    CHECK(run(&st, 0x12, 0, 1, out) == 0);
+    /* The tap holds A for one read, then lets it up. */
+    sote_strafe_keys visible = {0, 0, 0};
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(0, st.activate_tap), out) == 1 && out[0].dik == 0x1E &&
+          out[0].down == 1);
+    st.activate_tap = 0;
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(0, st.activate_tap), out) == 1 && out[0].dik == 0x1E &&
+          out[0].down == 0);
+    /* In a menu, E passes through. */
+    CHECK(run(&st, 0x12, 1, 0, out) == 1 && out[0].dik == 0x12);
+    CHECK(run(&st, 0x12, 0, 0, out) == 1 && out[0].dik == 0x12);
+    CHECK(st.activate_tap == 0);
+}
+
+static void test_translate_weapon_key(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    /* On foot, pressing R asks for one W tap; releasing R sends nothing. */
+    CHECK(run(&st, 0x13, 1, 1, out) == 1 && out[0].dik == 0x11 && out[0].down == 1);
+    CHECK(st.weapon_tap == 1);
+    st.weapon_tap = 0;
+    CHECK(run(&st, 0x13, 0, 1, out) == 0);
+    CHECK(st.weapon_tap == 0);
+    /* In a menu, R passes through. */
+    CHECK(run(&st, 0x13, 1, 0, out) == 1 && out[0].dik == 0x13);
+    CHECK(run(&st, 0x13, 0, 0, out) == 1 && out[0].dik == 0x13);
+}
+
+static void test_strafe_target_activate(void) {
+    sote_strafe_keys t = sote_strafe_target(0, 1);
+    CHECK(t.a == 1 && t.left == 0 && t.right == 0);
+    t = sote_strafe_target(2, 1);
+    CHECK(t.a == 1 && t.left == 0 && t.right == 1);
+    /* The tap ending while strafing keeps A down. */
+    sote_strafe_keys visible = sote_strafe_target(1, 1);
+    sote_key_event out[3];
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(1, 0), out) == 0);
+}
+
 static void test_strafe_target(void) {
     sote_strafe_keys t = sote_strafe_target(1, 0);
     CHECK(t.a == 1 && t.left == 1 && t.right == 0);
     t = sote_strafe_target(3, 0);
     CHECK(t.a == 1 && t.left == 1 && t.right == 1);
-    t = sote_strafe_target(2, 1);
-    CHECK(t.a == 0 && t.left == 0 && t.right == 0);
     t = sote_strafe_target(0, 0);
     CHECK(t.a == 0 && t.left == 0 && t.right == 0);
+}
+
+static int near(float a, float b) {
+    return fabsf(a - b) < 1e-3f;
+}
+
+static void test_wrap_degrees(void) {
+    CHECK(near(sote_wrap_degrees(0.0f), 0.0f));
+    CHECK(near(sote_wrap_degrees(179.0f), 179.0f));
+    CHECK(near(sote_wrap_degrees(181.0f), -179.0f));
+    CHECK(near(sote_wrap_degrees(-181.0f), 179.0f));
+    CHECK(near(sote_wrap_degrees(540.0f), -180.0f));
+    CHECK(near(sote_wrap_degrees(-720.5f), -0.5f));
+    CHECK(isnan(sote_wrap_degrees(NAN)));
+}
+
+static void test_turn_heading(void) {
+    CHECK(near(sote_turn_heading(100.0f, 0, 0.06f), 100.0f));
+    CHECK(near(sote_turn_heading(100.0f, 100, 0.06f), 94.0f));
+    CHECK(near(sote_turn_heading(100.0f, -100, 0.06f), 106.0f));
+    CHECK(near(sote_turn_heading(2.0f, 100, 0.06f), 356.0f));
+    CHECK(near(sote_turn_heading(358.0f, -100, 0.06f), 4.0f));
+    CHECK(near(sote_turn_heading(360.0f, 0, 0.06f), 0.0f));
+    CHECK(isnan(sote_turn_heading(-1.0f, 10, 0.06f)));
+    CHECK(isnan(sote_turn_heading(361.0f, 10, 0.06f)));
+    CHECK(isnan(sote_turn_heading(NAN, 10, 0.06f)));
+    CHECK(isnan(sote_turn_heading(INFINITY, 10, 0.06f)));
+}
+
+static void test_wheel(void) {
+    sote_wheel w = {0, 0};
+    sote_key_event ev;
+    CHECK(sote_wheel_next(&w, &ev) == 0);
+    sote_wheel_add(&w, 0);
+    CHECK(w.pending == 0);
+    /* One notch: W down on one read, W up on the next, then nothing. */
+    sote_wheel_add(&w, -120);
+    CHECK(sote_wheel_next(&w, &ev) == 1 && ev.dik == 0x11 && ev.down == 1);
+    CHECK(sote_wheel_next(&w, &ev) == 1 && ev.dik == 0x11 && ev.down == 0);
+    CHECK(sote_wheel_next(&w, &ev) == 0);
+    /* Small movement counts as one notch; big spins are capped. */
+    sote_wheel_add(&w, 30);
+    CHECK(w.pending == 1);
+    sote_wheel_add(&w, 120 * 10);
+    CHECK(w.pending == SOTE_WHEEL_MAX_TAPS);
+    /* A tap added while W is down waits for the release first. */
+    sote_wheel w2 = {0, 0};
+    sote_wheel_add(&w2, 120);
+    CHECK(sote_wheel_next(&w2, &ev) == 1 && ev.down == 1);
+    sote_wheel_add(&w2, 120);
+    CHECK(sote_wheel_next(&w2, &ev) == 1 && ev.down == 0);
+    CHECK(sote_wheel_next(&w2, &ev) == 1 && ev.down == 1);
+    CHECK(sote_wheel_next(&w2, &ev) == 1 && ev.down == 0);
+    CHECK(sote_wheel_next(&w2, &ev) == 0);
+    /* Extremes and NULLs don't crash. */
+    sote_wheel_add(&w2, INT32_MIN);
+    CHECK(w2.pending == SOTE_WHEEL_MAX_TAPS);
+    sote_wheel_add(NULL, 120);
+    CHECK(sote_wheel_next(NULL, &ev) == 0 && sote_wheel_next(&w2, NULL) == 0);
+}
+
+static void test_parse_float(void) {
+    CHECK(near(sote_parse_float("0.15", 1.0f), 0.15f));
+    CHECK(near(sote_parse_float("-2", 1.0f), -2.0f));
+    CHECK(near(sote_parse_float("", 1.0f), 1.0f));
+    CHECK(near(sote_parse_float("abc", 1.0f), 1.0f));
+    CHECK(near(sote_parse_float("0.5x", 1.0f), 1.0f));
+    CHECK(near(sote_parse_float("inf", 1.0f), 1.0f));
+    CHECK(near(sote_parse_float(NULL, 1.0f), 1.0f));
 }
 
 static void test_strafe_reconcile(void) {
@@ -157,8 +270,8 @@ static void test_strafe_reconcile(void) {
     CHECK(out[0].dik == 0x1E && out[0].down == 1 && out[1].dik == 0xCB && out[1].down == 1);
     /* Same target again: nothing to send. */
     CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(1, 0), out) == 0);
-    /* Turn frame: left arrow up first, then A up. */
-    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(1, 1), out) == 2);
+    /* Release everything: left arrow up first, then A up. */
+    CHECK(sote_strafe_reconcile(&visible, (sote_strafe_keys){0, 0, 0}, out) == 2);
     CHECK(out[0].dik == 0xCB && out[0].down == 0 && out[1].dik == 0x1E && out[1].down == 0);
     /* Switch from left to right while A stays down. */
     sote_strafe_reconcile(&visible, sote_strafe_target(1, 0), out);
@@ -170,6 +283,13 @@ static void test_strafe_reconcile(void) {
 
 int main(void) {
     test_strafe_target();
+    test_strafe_target_activate();
+    test_translate_activate();
+    test_translate_weapon_key();
+    test_wrap_degrees();
+    test_turn_heading();
+    test_wheel();
+    test_parse_float();
     test_strafe_reconcile();
     test_translate_w_s();
     test_translate_strafe();
