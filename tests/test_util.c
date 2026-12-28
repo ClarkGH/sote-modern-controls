@@ -58,38 +58,46 @@ static void test_drop_mouse_y_state(void) {
     CHECK(sote_drop_mouse_y_state(NULL, 16) == 0);
 }
 
-static void test_drop_mouse_y_events(void) {
-    /* dwOfs, dwData, dwTimeStamp, dwSequence */
-    uint32_t events[4][4] = {
-        {0, 3, 100, 1},
-        {4, (uint32_t)-9, 100, 2},
-        {12, 128, 101, 3},
-        {4, 2, 102, 4},
-    };
-    CHECK(sote_drop_mouse_y_events(events, 16, 4) == 2);
-    CHECK(events[0][1] == 3);
-    CHECK(events[1][1] == 0 && events[1][2] == 100);
-    CHECK(events[2][1] == 128);
-    CHECK(events[3][1] == 0);
+static void test_parse_key(void) {
+    CHECK(sote_parse_key("V", 0) == 'V');
+    CHECK(sote_parse_key("v", 0) == 'V');
+    CHECK(sote_parse_key("7", 0) == '7');
+    CHECK(sote_parse_key("", 'V') == 'V');
+    CHECK(sote_parse_key("VV", 'V') == 'V');
+    CHECK(sote_parse_key("-", 'V') == 'V');
+    CHECK(sote_parse_key(NULL, 'V') == 'V');
+}
 
-    uint32_t untouched[1][4] = {{4, 5, 0, 0}};
-    CHECK(sote_drop_mouse_y_events(untouched, 16, 0) == 0);
-    CHECK(untouched[0][1] == 5);
-    CHECK(sote_drop_mouse_y_events(untouched, 8, 1) == 0);
-    CHECK(sote_drop_mouse_y_events(NULL, 16, 1) == 0);
+static void test_parse_address(void) {
+    CHECK(sote_parse_address("0x766D4C", 1) == 0x766D4C);
+    CHECK(sote_parse_address("0X766d4c", 1) == 0x766D4C);
+    CHECK(sote_parse_address("0xFFFFFFFF", 1) == 0xFFFFFFFFu);
+    CHECK(sote_parse_address("0x100000000", 1) == 1);
+    CHECK(sote_parse_address("80EF98", 1) == 1);
+    CHECK(sote_parse_address("0x", 1) == 1);
+    CHECK(sote_parse_address("0x80EG98", 1) == 1);
+    CHECK(sote_parse_address("", 1) == 1);
+    CHECK(sote_parse_address(NULL, 1) == 1);
+}
 
-    /* Larger item sizes must stride correctly. */
-    uint32_t wide[2][6] = {{4, 7, 0, 0, 0, 0}, {4, 8, 0, 0, 0, 0}};
-    CHECK(sote_drop_mouse_y_events(wide, 24, 2) == 2);
-    CHECK(wide[0][1] == 0 && wide[1][1] == 0);
+static void test_wasd_to_dik_arrow(void) {
+    CHECK(sote_wasd_to_dik_arrow(0x11) == 0xC8);
+    CHECK(sote_wasd_to_dik_arrow(0x1E) == 0xCB);
+    CHECK(sote_wasd_to_dik_arrow(0x1F) == 0xD0);
+    CHECK(sote_wasd_to_dik_arrow(0x20) == 0xCD);
+    CHECK(sote_wasd_to_dik_arrow(0xC8) == 0);
+    CHECK(sote_wasd_to_dik_arrow(0x2F) == 0);
+    CHECK(sote_wasd_to_dik_arrow(0) == 0);
 }
 
 int main(void) {
+    test_wasd_to_dik_arrow();
+    test_parse_address();
+    test_parse_key();
     test_format_guid();
     test_classify();
     test_should_log();
     test_drop_mouse_y_state();
-    test_drop_mouse_y_events();
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

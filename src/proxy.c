@@ -1,4 +1,5 @@
-/* dinput.dll proxy for Shadows.exe: logs DirectInput use and drops mouse Y (slice 2). See docs/how-it-works.md. */
+/* dinput.dll proxy for Shadows.exe: drops mouse Y during on-foot play unless the aim key is held,
+   and maps WASD to the arrow keys. See docs/how-it-works.md. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -39,7 +40,7 @@ typedef struct {
 typedef struct {
     void *dev;
     sote_device_kind kind;
-    unsigned long state_calls, data_calls;
+    unsigned long state_calls;
 } tracked_device;
 
 #define MAX_VTBLS 8
@@ -52,6 +53,11 @@ static CRITICAL_SECTION g_lock;
 static hooked_vtbl g_vtbls[MAX_VTBLS];
 static tracked_device g_devices[MAX_DEVICES];
 static void *g_orig_create_device;
+
+static int g_aim_key = 'V';
+static int g_wasd_enabled = 1;
+static uint32_t g_gameplay_flag = 0x766D4C;
+static LONG g_gameplay_value = 8;
 
 static void log_line(const char *fmt, ...) {
     if (!g_log) {
@@ -66,19 +72,40 @@ static void log_line(const char *fmt, ...) {
     va_end(ap);
 }
 
-static void open_log(void) {
-    char path[MAX_PATH];
-    DWORD n = GetModuleFileNameA(g_self, path, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) {
-        return;
-    }
-    static const char name[] = "sote-modern-controls.log";
-    char *slash = strrchr(path, '\\');
-    if (!slash || (size_t)(slash - path) + sizeof name >= MAX_PATH) {
-        return;
+/* Builds a path to a file next to this DLL. Returns 0, or -1 if it doesn't fit. */
+static int path_next_to_dll(const char *name, char *out, size_t out_len) {
+    DWORD n = GetModuleFileNameA(g_self, out, (DWORD)out_len);
+    char *slash = (n && n < out_len) ? strrchr(out, '\\') : NULL;
+    if (!slash || (size_t)(slash - out) + strlen(name) + 2 > out_len) {
+        out[0] = '\0';
+        return -1;
     }
     strcpy(slash + 1, name);
-    g_log = fopen(path, "w");
+    return 0;
+}
+
+static void open_log(void) {
+    char path[MAX_PATH];
+    if (path_next_to_dll("sote-modern-controls.log", path, sizeof path) == 0) {
+        g_log = fopen(path, "w");
+    }
+}
+
+/* A missing INI or key keeps the defaults. */
+static void load_config(void) {
+    char path[MAX_PATH], value[32];
+    if (path_next_to_dll("sote-modern-controls.ini", path, sizeof path) != 0) {
+        log_line("config: could not build INI path, using defaults");
+        return;
+    }
+    GetPrivateProfileStringA("mouse", "aim_key", "V", value, sizeof value, path);
+    g_aim_key = sote_parse_key(value, 'V');
+    GetPrivateProfileStringA("mouse", "gameplay_flag", "0x766D4C", value, sizeof value, path);
+    g_gameplay_flag = sote_parse_address(value, 0x766D4C);
+    g_gameplay_value = (LONG)GetPrivateProfileIntA("mouse", "gameplay_value", 8, path);
+    g_wasd_enabled = GetPrivateProfileIntA("keys", "wasd", 1, path) != 0;
+    log_line("config: aim_key=%c gameplay_flag=0x%08lX gameplay_value=%ld wasd=%s (from %s)", g_aim_key,
+             (unsigned long)g_gameplay_flag, g_gameplay_value, g_wasd_enabled ? "on" : "off", path);
 }
 
 static hooked_vtbl *find_vtbl(void *obj) {
@@ -132,6 +159,61 @@ static const char *dev_name(void *dev) {
     return sote_device_name(d ? d->kind : DEV_OTHER);
 }
 
+/* True if addr is inside the game exe's .data section, so reading it can't fault. */
+static int in_data_section(uint32_t addr) {
+    BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    if (!base || dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        return 0;
+    }
+    IMAGE_NT_HEADERS32 *nt = (IMAGE_NT_HEADERS32 *)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) {
+        return 0;
+    }
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        if (memcmp(sec->Name, ".data", 6) == 0) {
+            uint32_t start = (uint32_t)(uintptr_t)(base + sec->VirtualAddress);
+            return addr >= start && addr + sizeof(LONG) <= start + sec->Misc.VirtualSize;
+        }
+    }
+    return 0;
+}
+
+/* The game's mode value equals gameplay_value during on-foot play. If the address is unusable,
+   act as if always in gameplay: Y is dropped everywhere rather than reading a bad address. */
+static int gameplay_active(void) {
+    static int checked, valid, was = -1;
+    if (!checked) {
+        checked = 1;
+        valid = in_data_section(g_gameplay_flag);
+        if (!valid) {
+            log_line("gameplay flag 0x%08lX not usable; dropping Y everywhere", (unsigned long)g_gameplay_flag);
+        }
+    }
+    if (!valid) {
+        return 1;
+    }
+    LONG value = *(volatile LONG *)(uintptr_t)g_gameplay_flag;
+    int active = value == g_gameplay_value;
+    if (active != was) {
+        log_line("mode %ld: %s", value, active ? "on-foot play" : "menu or other");
+        was = active;
+    }
+    return active;
+}
+
+/* The game reads keys from window messages, so we ask Windows for the physical key state ourselves. */
+static int aim_key_held(void) {
+    static int was_held = -1;
+    int held = (GetAsyncKeyState(g_aim_key) & 0x8000) != 0;
+    if (held != was_held) {
+        log_line("aim key %s", held ? "down" : "up");
+        was_held = held;
+    }
+    return held;
+}
+
 typedef HRESULT(WINAPI *qi_fn)(void *, REFIID, void **);
 typedef HRESULT(WINAPI *acquire_fn)(void *);
 typedef HRESULT(WINAPI *get_state_fn)(void *, DWORD, void *);
@@ -142,8 +224,7 @@ typedef HRESULT(WINAPI *set_coop_fn)(void *, HWND, DWORD);
 static void hook_device(void *dev);
 
 static HRESULT WINAPI hook_dev_qi(void *self, REFIID riid, void **out) {
-    hooked_vtbl *v = find_vtbl(self);
-    HRESULT hr = ((qi_fn)v->orig[DEV_QUERY_INTERFACE])(self, riid, out);
+    HRESULT hr = ((qi_fn)find_vtbl(self)->orig[DEV_QUERY_INTERFACE])(self, riid, out);
     char iid[39];
     sote_format_guid((const sote_guid *)riid, iid, sizeof iid);
     EnterCriticalSection(&g_lock);
@@ -163,26 +244,59 @@ static HRESULT WINAPI hook_dev_acquire(void *self) {
     return hr;
 }
 
+/* On-foot play reads mouse movement from the polled state; mouse Y there walks Dash, so it's dropped. */
 static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     HRESULT hr = ((get_state_fn)find_vtbl(self)->orig[DEV_GET_DEVICE_STATE])(self, size, data);
     EnterCriticalSection(&g_lock);
     tracked_device *d = find_device(self);
-    int32_t raw_y = 0;
-    if (d && d->kind == DEV_MOUSE && SUCCEEDED(hr)) {
-        raw_y = sote_drop_mouse_y_state(data, size);
+    int is_mouse = d && d->kind == DEV_MOUSE && SUCCEEDED(hr) && size >= 8;
+    LONG raw_y = is_mouse ? ((const LONG *)data)[1] : 0;
+    int drop = is_mouse && gameplay_active() && !aim_key_held();
+    if (drop) {
+        sote_drop_mouse_y_state(data, size);
     }
     if (d && sote_should_log(++d->state_calls)) {
-        if (d->kind == DEV_MOUSE && SUCCEEDED(hr) && size >= 12) {
-            const LONG *axes = (const LONG *)data;
-            log_line("mouse GetDeviceState #%lu size=%lu x=%ld y=%ld (dropped) z=%ld", d->state_calls,
-                     (unsigned long)size, axes[0], (long)raw_y, axes[2]);
+        if (is_mouse) {
+            log_line("mouse GetDeviceState #%lu x=%ld y=%ld (%s)", d->state_calls, ((const LONG *)data)[0], raw_y,
+                     drop ? "dropped" : "kept");
         } else {
-            log_line("%s GetDeviceState #%lu size=%lu -> 0x%08lX", sote_device_name(d->kind),
-                     d->state_calls, (unsigned long)size, (unsigned long)hr);
+            log_line("%s GetDeviceState #%lu size=%lu -> 0x%08lX", sote_device_name(d->kind), d->state_calls,
+                     (unsigned long)size, (unsigned long)hr);
         }
     }
     LeaveCriticalSection(&g_lock);
     return hr;
+}
+
+#define KEY_LOG_CAP 300
+#define DIK_NUMLOCK 0x45
+
+/* W/A/S/D whose press we rewrote; the release is rewritten too, even if a menu opened in between,
+   so an arrow can never stay stuck down. Indexed by DIK code. */
+static BYTE g_translated_down[256];
+
+/* The game reads keys as buffered DirectInput events (dwOfs is the DIK scan code). During on-foot play
+   W/A/S/D are rewritten to the arrows, which the game already uses for moving and strafing. */
+static void translate_keys(di_object_data *items, DWORD obj_size, DWORD count) {
+    static unsigned long lines;
+    for (DWORD i = 0; i < count; i++) {
+        di_object_data *it = (di_object_data *)((BYTE *)items + i * obj_size);
+        DWORD dik = it->dwOfs & 0xFF;
+        int down = (it->dwData & 0x80) != 0;
+        uint32_t arrow = g_wasd_enabled ? sote_wasd_to_dik_arrow(dik) : 0;
+        int translate = arrow && (down ? gameplay_active() : g_translated_down[dik]);
+        if (arrow) {
+            g_translated_down[dik] = (BYTE)(down && translate);
+        }
+        if (dik != DIK_NUMLOCK && lines < KEY_LOG_CAP) {
+            lines++;
+            log_line("key 0x%02lX %s%s", (unsigned long)dik, down ? "down" : "up",
+                     translate ? " -> arrow" : "");
+        }
+        if (translate) {
+            it->dwOfs = arrow;
+        }
+    }
 }
 
 static HRESULT WINAPI hook_dev_get_data(void *self, DWORD obj_size, di_object_data *items, DWORD *inout,
@@ -191,20 +305,8 @@ static HRESULT WINAPI hook_dev_get_data(void *self, DWORD obj_size, di_object_da
     EnterCriticalSection(&g_lock);
     tracked_device *d = find_device(self);
     DWORD count = (SUCCEEDED(hr) && inout) ? *inout : 0;
-    uint32_t dropped = 0;
-    if (d && d->kind == DEV_MOUSE && items) {
-        dropped = sote_drop_mouse_y_events(items, obj_size, count);
-    }
-    if (d && sote_should_log(++d->data_calls)) {
-        log_line("%s GetDeviceData #%lu objsize=%lu count=%lu dropped_y=%lu flags=0x%lX -> 0x%08lX",
-                 sote_device_name(d->kind), d->data_calls, (unsigned long)obj_size, (unsigned long)count,
-                 (unsigned long)dropped, (unsigned long)flags, (unsigned long)hr);
-        if (SUCCEEDED(hr) && items && obj_size >= sizeof(di_object_data)) {
-            for (DWORD i = 0; i < count && i < 4; i++) {
-                const di_object_data *it = (const di_object_data *)((const BYTE *)items + i * obj_size);
-                log_line("  ofs=%lu data=%ld", (unsigned long)it->dwOfs, (long)it->dwData);
-            }
-        }
+    if (d && d->kind == DEV_KEYBOARD && items && obj_size >= sizeof(di_object_data)) {
+        translate_keys(items, obj_size, count);
     }
     LeaveCriticalSection(&g_lock);
     return hr;
@@ -213,9 +315,8 @@ static HRESULT WINAPI hook_dev_get_data(void *self, DWORD obj_size, di_object_da
 static HRESULT WINAPI hook_dev_set_format(void *self, const di_data_format *fmt) {
     HRESULT hr = ((set_format_fn)find_vtbl(self)->orig[DEV_SET_DATA_FORMAT])(self, fmt);
     if (fmt) {
-        log_line("%s SetDataFormat datasize=%lu objs=%lu flags=0x%lX -> 0x%08lX", dev_name(self),
-                 (unsigned long)fmt->dwDataSize, (unsigned long)fmt->dwNumObjs, (unsigned long)fmt->dwFlags,
-                 (unsigned long)hr);
+        log_line("%s SetDataFormat datasize=%lu objs=%lu -> 0x%08lX", dev_name(self), (unsigned long)fmt->dwDataSize,
+                 (unsigned long)fmt->dwNumObjs, (unsigned long)hr);
     }
     return hr;
 }
@@ -303,6 +404,7 @@ __declspec(dllexport) HRESULT WINAPI DirectInputCreateA(HINSTANCE inst, DWORD ve
     if (load_real() != 0) {
         return E_FAIL;
     }
+    load_config();
     HRESULT hr = g_real_create_a(inst, version, out, outer);
     log_line("DirectInputCreateA version=0x%04lX -> 0x%08lX", (unsigned long)version, (unsigned long)hr);
     if (SUCCEEDED(hr) && out && *out) {
@@ -324,7 +426,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
         DisableThreadLibraryCalls(inst);
         InitializeCriticalSection(&g_lock);
         open_log();
-        log_line("sote-modern-controls slice 2 loaded");
+        log_line("sote-modern-controls loaded");
     } else if (reason == DLL_PROCESS_DETACH) {
         log_line("unloading");
         if (g_log) {

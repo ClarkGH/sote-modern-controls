@@ -26,8 +26,13 @@ int sote_should_log(unsigned long call_count);
 /* Zeroes lY in a DIMOUSESTATE buffer. Returns the old value, or 0 if size is too small to hold lY. */
 int32_t sote_drop_mouse_y_state(void *state, uint32_t size);
 
-/* Zeroes the data of every Y-axis event (dwOfs 4) in a DIDEVICEOBJECTDATA array.
-   Events are zeroed, not removed, so the count the game was told stays true. Returns how many were zeroed. */
-uint32_t sote_drop_mouse_y_events(void *items, uint32_t item_size, uint32_t count);
+/* Parses a single key name, A-Z or 0-9 (case ignored), into its Windows virtual-key code. Anything else returns fallback. */
+int sote_parse_key(const char *text, int fallback);
+
+/* Parses a hex address like "0x766D4C" (prefix required, case ignored). Anything else returns fallback. */
+uint32_t sote_parse_address(const char *text, uint32_t fallback);
+
+/* Maps the DirectInput scan code of W/A/S/D to the up/left/down/right arrow scan code. Returns 0 for any other key. */
+uint32_t sote_wasd_to_dik_arrow(uint32_t dik);
 
 #endif

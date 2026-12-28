@@ -4,41 +4,54 @@ Windows games load system libraries by name. If a file called `dinput.dll` sits 
 
 ```
 Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
-                 │ rewrites mouse/keyboard data
+                 │ rewrites mouse Y and W/A/S/D
                  ▼
           sote-modern-controls.log
 ```
 
-## Facts about the game
+## What it changes
 
-| Fact | Source |
-|---|---|
-| The real game is `Sdata/Shadows.exe`; `SOTE.EXE` is the launcher | Steam `installScript.vdf` |
-| It imports `DINPUT.dll` and calls `DirectInputCreateA` | strings in `Shadows.exe` |
-| Input choices in the game: joystick, mouse, arrow keys | strings in `Shadows.exe` |
-| Asks for DirectInput 5.0 | slice 1 log, 2026-12-27 |
-| Reads the mouse both ways every frame: `GetDeviceState` and `GetDeviceData` | slice 1 log |
-| Mouse events: offset 0 = X, 4 = Y, 12 = left button (128 down, 0 up) | slice 1 log |
-| Mouse is exclusive + foreground (cooperative flags `0x5`) | slice 1 log |
-| Polls input about every 66 ms (~15 Hz) | slice 1 log timestamps |
-| Keyboard `GetDeviceData` returned 0 events in every sampled frame | slice 1 log; unclear if keys were pressed then |
+| Input | Original game | With the mod (on-foot levels) |
+|---|---|---|
+| Mouse left/right | turns Dash | unchanged |
+| Mouse up/down | walks Dash forward/back | ignored, unless V (aim) is held |
+| Mouse up/down while holding V | aims up/down | unchanged |
+| W / S | — | forward / back (sent as the up/down arrows) |
+| A / D | — | strafe left / right (sent as the left/right arrows) |
+| Menus | mouse works | unchanged |
 
-Because the game reads the mouse both ways, slice 2 drops Y in both paths. The first mouse read under Proton returns what looks like a cursor position (`x=574 y=472`), not a movement; it's harmless.
+The game uses the same mouse movement for menus and walking. The DLL tells them apart by reading one game value that is 8 during on-foot play (`gameplay_flag` and `gameplay_value` in the INI), so vehicle levels and menus keep the original controls.
 
 ## Hooking
 
-DirectInput objects are COM objects: each one points to a table of function pointers (a vtable). After the real `DirectInputCreateA` returns, we overwrite `CreateDevice` in that table. When the game creates the mouse or keyboard, we overwrite that device's `GetDeviceState`, `GetDeviceData` and a few setup calls too.
+DirectInput objects are COM objects: each one points to a table of function pointers (a vtable). After the real `DirectInputCreateA` returns, we overwrite `CreateDevice` in that table. When the game creates the mouse and keyboard, we overwrite `GetDeviceState` (where mouse Y is dropped), `GetDeviceData` (where keys are rewritten) and a few setup calls that only log.
 
 Patching the table in place, instead of wrapping each object, is less code. The catch is that every object sharing the table gets hooked, so the originals are stored per table and devices are told apart by pointer.
 
+The game reads keys as buffered DirectInput events, each carrying a scan code. During on-foot play the DLL changes the scan code of W/A/S/D events to the arrow keys', which the game already uses for moving and strafing. A key whose press was rewritten also has its release rewritten, even if a menu opened in between, so an arrow can never stay stuck down.
+
+## Settings
+
+`sote-modern-controls.ini`, next to `dinput.dll`. Every setting is optional.
+
+| Section | Key | Default | Meaning |
+|---|---|---|---|
+| `mouse` | `aim_key` | `V` | Holding it lets mouse up/down through, for aiming |
+| `mouse` | `gameplay_flag` | `0x766D4C` | Game value that identifies on-foot play |
+| `mouse` | `gameplay_value` | `8` | What that value reads during on-foot play |
+| `keys` | `wasd` | `1` | `0` turns off the W/A/S/D mapping |
+
+If `gameplay_flag` can't be read safely, the DLL drops mouse Y everywhere instead of guessing.
+
 ## Slices
 
-1. **Log only.** Confirm the proxy loads under Proton and see exactly which calls the game makes.
-2. **Drop mouse Y.** Zero vertical mouse movement before the game sees it.
-3. **Mouse turning.** Keep mouse X, scale it by a sensitivity setting from an INI file.
-4. **WASD.** Try the game's own key rebinding first; remap keys in the proxy only if the menus can't do it.
-5. **Mouse aim pitch.** Needs research: if the game has no look-up/down input, it means finding the aim angle in memory.
+1. **Log only.** Confirm the proxy loads under Proton.
+2. **Drop mouse Y during on-foot play unless aiming.** Done.
+   - **Later: always aiming.** Hold "aim" for the player so mouse Y always pitches. Depends on whether aim mode still lets Dash walk.
+3. **Mouse turning.** Scale mouse X by a sensitivity setting.
+4. **WASD.** W/S forward/back and A/D strafe, by rewriting them to the arrow keys.
+5. **Mouse aim pitch.** Needs research.
 
 ## Testing
 
-`make test` runs unit tests for the helpers in `src/util.c` natively. The proxy itself is tested by playing and reading the log.
+`make test` runs the C helper tests (`src/util.c`) natively. The DLL itself is tested by playing and reading the log.
