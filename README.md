@@ -14,9 +14,13 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 |---|---|---|
 | 1 | Proxy that loads under Proton and logs | Done |
 | 2 | Mouse up/down no longer walks Dash during on-foot play; menus and V-aiming keep it | Done |
-| 3 | Mouse X turns, sensitivity in an INI | Planned |
-| 4 | WASD movement (W/S forward/back, A/D strafe, as the arrow keys do) | Built, waiting on in-game test |
-| 5 | Mouse Y aims up and down | Needs research |
+| 3 | W/S walk forward/back | Done |
+| 4 | A/D strafe left/right | Done |
+| 5 | Turn with the mouse while strafing | Built, waiting on in-game test |
+| 6 | Mouse turn speed setting in the INI | Planned |
+| 7 | Always aim: mouse up/down aims without holding V | Planned; first check whether aiming still lets Dash walk |
+| 8 | Vehicle and ship levels: confirm they keep the original controls | Planned; check each level once |
+| 9 | Release: a zip with the DLL, INI and install steps | Planned |
 
 Scope: the on-foot, third-person Dash levels. Vehicle and ship levels keep the original controls for now.
 
