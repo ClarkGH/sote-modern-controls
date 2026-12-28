@@ -15,7 +15,7 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | 1 | Proxy that loads under Proton and logs | Done |
 | 2 | Mouse up/down no longer walks Dash during on-foot play; menus and V-aiming keep it | Done |
 | 3 | W/S walk forward/back | Done |
-| 4 | A/D strafe left/right; E activates and the mouse wheel or R changes weapon (the game had those on A and W) | Done; E, R and wheel waiting on one play |
+| 4 | A/D strafe left/right; E activates and the mouse wheel or R changes weapon (the game had those on A and W) | Done |
 | 5 | Turn with the mouse while strafing, without jitter | Done |
 | 6 | Mouse turn speed setting in the INI | Planned |
 | 7 | Always aim: mouse up/down aims without holding V | Planned; first check whether aiming still lets Dash walk |
