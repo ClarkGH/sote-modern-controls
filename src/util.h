@@ -48,4 +48,16 @@ typedef struct {
    left/right arrow. Other keys, and W/A/S/D outside on-foot play, pass through unchanged. */
 int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, sote_key_event out[3]);
 
+/* What the game currently sees (or should see) of the strafe key A and the left/right arrows. */
+typedef struct {
+    uint8_t a, left, right;
+} sote_strafe_keys;
+
+/* What the game should see this frame: the held A/D keys, or nothing on a turn frame (A released, so mouse X turns). */
+sote_strafe_keys sote_strafe_target(uint8_t strafe_held, int turn_frame);
+
+/* Emits the events that move visible to target and updates visible; writes up to 3 into out, returns how many.
+   Presses go A first, then the arrow; releases go arrow first, then A, so an arrow alone never turns Dash. */
+int sote_strafe_reconcile(sote_strafe_keys *visible, sote_strafe_keys target, sote_key_event out[3]);
+
 #endif

@@ -59,6 +59,13 @@ static int g_wasd_enabled = 1;
 static uint32_t g_gameplay_flag = 0x766D4C;
 static LONG g_gameplay_value = 8;
 
+static sote_key_state g_key_state;
+/* Strafe + turn: while strafing and the mouse moves, frames alternate between strafing (A held) and turning
+   (A released). Mouse X from strafe frames is saved in g_turn_accum and sent on the next turn frame. */
+static int g_turn_frame;
+static LONG g_turn_accum;
+#define TURN_ACCUM_LIMIT 100000
+
 static void log_line(const char *fmt, ...) {
     if (!g_log) {
         return;
@@ -251,9 +258,25 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     tracked_device *d = find_device(self);
     int is_mouse = d && d->kind == DEV_MOUSE && SUCCEEDED(hr) && size >= 8;
     LONG raw_y = is_mouse ? ((const LONG *)data)[1] : 0;
-    int drop = is_mouse && gameplay_active() && !aim_key_held();
+    int on_foot = is_mouse && gameplay_active();
+    int drop = on_foot && !aim_key_held();
     if (drop) {
         sote_drop_mouse_y_state(data, size);
+    }
+    if (is_mouse) {
+        LONG *x = (LONG *)data;
+        if (g_turn_frame || !g_key_state.strafe_held) {
+            *x += g_turn_accum;
+            g_turn_accum = 0;
+        } else {
+            g_turn_accum += *x;
+            if (g_turn_accum > TURN_ACCUM_LIMIT) {
+                g_turn_accum = TURN_ACCUM_LIMIT;
+            } else if (g_turn_accum < -TURN_ACCUM_LIMIT) {
+                g_turn_accum = -TURN_ACCUM_LIMIT;
+            }
+            *x = 0;
+        }
     }
     if (d && sote_should_log(++d->state_calls)) {
         if (is_mouse) {
@@ -273,7 +296,6 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
 
 #define PENDING_MAX 64
 
-static sote_key_state g_key_state;
 /* Rewriting A/D can turn one event into two; extras that don't fit the game's buffer wait here for its next read. */
 static di_object_data g_pending[PENDING_MAX];
 static DWORD g_pending_count;
@@ -307,11 +329,22 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
         sote_key_event out[3];
         int n = g_wasd_enabled ? sote_translate_key(&g_key_state, it->dwOfs, down, on_foot, out)
                                : sote_translate_key(NULL, it->dwOfs, down, 0, out);
-        int changed = n != 1 || out[0].dik != (it->dwOfs & 0xFF);
-        log_key(it->dwOfs & 0xFF, down, changed ? " -> rewritten" : "");
-        for (int k = 0; k < n; k++) {
+        DWORD dik = it->dwOfs & 0xFF;
+        int changed = n != 1 || out[0].dik != dik;
+        log_key(dik, down, changed ? " -> rewritten" : "");
+        /* Rewritten A/D only update g_key_state.strafe_held; the strafe keys are sent by the reconcile below. */
+        int strafe_input = (dik == 0x1E || dik == 0x20) && changed;
+        for (int k = 0; k < n && !strafe_input; k++) {
             push_pending(it, out[k].dik, out[k].down);
         }
+    }
+    static sote_strafe_keys visible;
+    g_turn_frame = g_key_state.strafe_held && g_turn_accum != 0 ? !g_turn_frame : 0;
+    sote_key_event strafe_out[3];
+    int m = sote_strafe_reconcile(&visible, sote_strafe_target(g_key_state.strafe_held, g_turn_frame), strafe_out);
+    di_object_data stamp = {0, 0, GetTickCount(), 0};
+    for (int k = 0; k < m; k++) {
+        push_pending(&stamp, strafe_out[k].dik, strafe_out[k].down);
     }
     DWORD written = g_pending_count < capacity ? g_pending_count : capacity;
     for (DWORD i = 0; i < written; i++) {

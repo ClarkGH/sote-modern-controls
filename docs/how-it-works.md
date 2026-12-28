@@ -18,6 +18,7 @@ Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
 | Mouse up/down while holding V | aims up/down | unchanged |
 | W / S | — | forward / back (sent as the up/down arrows) |
 | A / D | A + mouse strafes | strafe left / right (sent as A held + the left/right arrow) |
+| Mouse left/right while strafing | strafes | turns ([how](#turning-while-strafing)) |
 | Menus | mouse works | unchanged |
 
 The game uses the same mouse movement for menus and walking. The DLL tells them apart by reading one game value that is 8 during on-foot play (`gameplay_flag` and `gameplay_value` in the INI), so vehicle levels and menus keep the original controls.
@@ -48,14 +49,20 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 
 If `gameplay_flag` can't be read safely, the DLL drops mouse Y everywhere instead of guessing.
 
+## Turning while strafing
+
+Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While A/D are held and the mouse moves left/right, the DLL alternates frames:
+
+| Frame | Game sees | Mouse left/right |
+|---|---|---|
+| Strafe | A held + arrow | saved, not sent |
+| Turn | A and arrow released | everything saved so far, plus this frame's |
+
+Turning keeps its full speed; strafing runs at about half speed only while you're turning. With no mouse movement, every frame strafes. The game reads the keyboard just before the mouse each frame, so the keyboard read picks the frame type.
+
 ## Slices
 
-1. **Log only.** Confirm the proxy loads under Proton.
-2. **Drop mouse Y during on-foot play unless aiming.** Done.
-   - **Later: always aiming.** Hold "aim" for the player so mouse Y always pitches. Depends on whether aim mode still lets Dash walk.
-3. **Mouse turning.** Scale mouse X by a sensitivity setting.
-4. **WASD.** W/S forward/back via the arrows; A/D strafe via the game's strafe key plus an arrow.
-5. **Mouse aim pitch.** Needs research.
+The plan and its status live in the [README](../README.md#status).
 
 ## Testing
 

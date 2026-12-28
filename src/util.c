@@ -136,3 +136,42 @@ int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, 
     }
     return n;
 }
+
+sote_strafe_keys sote_strafe_target(uint8_t strafe_held, int turn_frame) {
+    sote_strafe_keys t = {0, 0, 0};
+    if (!turn_frame) {
+        t.a = strafe_held != 0;
+        t.left = (strafe_held & 1) != 0;
+        t.right = (strafe_held & 2) != 0;
+    }
+    return t;
+}
+
+int sote_strafe_reconcile(sote_strafe_keys *visible, sote_strafe_keys target, sote_key_event out[3]) {
+    int n = 0;
+    if (!visible) {
+        return 0;
+    }
+    if (visible->left && !target.left) {
+        out[n].dik = DIK_LEFT;
+        out[n++].down = 0;
+    }
+    if (visible->right && !target.right) {
+        out[n].dik = DIK_RIGHT;
+        out[n++].down = 0;
+    }
+    if (visible->a != target.a) {
+        out[n].dik = DIK_A;
+        out[n++].down = target.a;
+    }
+    if (!visible->left && target.left) {
+        out[n].dik = DIK_LEFT;
+        out[n++].down = 1;
+    }
+    if (!visible->right && target.right) {
+        out[n].dik = DIK_RIGHT;
+        out[n++].down = 1;
+    }
+    *visible = target;
+    return n;
+}

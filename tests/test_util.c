@@ -138,7 +138,39 @@ static void test_translate_other_keys(void) {
     CHECK(sote_translate_key(NULL, 0x11, 1, 1, out) == 1 && out[0].dik == 0x11);
 }
 
+static void test_strafe_target(void) {
+    sote_strafe_keys t = sote_strafe_target(1, 0);
+    CHECK(t.a == 1 && t.left == 1 && t.right == 0);
+    t = sote_strafe_target(3, 0);
+    CHECK(t.a == 1 && t.left == 1 && t.right == 1);
+    t = sote_strafe_target(2, 1);
+    CHECK(t.a == 0 && t.left == 0 && t.right == 0);
+    t = sote_strafe_target(0, 0);
+    CHECK(t.a == 0 && t.left == 0 && t.right == 0);
+}
+
+static void test_strafe_reconcile(void) {
+    sote_strafe_keys visible = {0, 0, 0};
+    sote_key_event out[3];
+    /* Start strafing left: A down, then left arrow down. */
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(1, 0), out) == 2);
+    CHECK(out[0].dik == 0x1E && out[0].down == 1 && out[1].dik == 0xCB && out[1].down == 1);
+    /* Same target again: nothing to send. */
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(1, 0), out) == 0);
+    /* Turn frame: left arrow up first, then A up. */
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(1, 1), out) == 2);
+    CHECK(out[0].dik == 0xCB && out[0].down == 0 && out[1].dik == 0x1E && out[1].down == 0);
+    /* Switch from left to right while A stays down. */
+    sote_strafe_reconcile(&visible, sote_strafe_target(1, 0), out);
+    CHECK(sote_strafe_reconcile(&visible, sote_strafe_target(2, 0), out) == 2);
+    CHECK(out[0].dik == 0xCB && out[0].down == 0 && out[1].dik == 0xCD && out[1].down == 1);
+    CHECK(visible.a == 1 && visible.left == 0 && visible.right == 1);
+    CHECK(sote_strafe_reconcile(NULL, sote_strafe_target(1, 0), out) == 0);
+}
+
 int main(void) {
+    test_strafe_target();
+    test_strafe_reconcile();
     test_translate_w_s();
     test_translate_strafe();
     test_translate_repeat_down_ignored();
