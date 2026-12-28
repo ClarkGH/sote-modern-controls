@@ -13,7 +13,7 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | Slice | What it does | State |
 |---|---|---|
 | 1 | Pass-through proxy that logs how the game reads input | Done, works under Proton |
-| 2 | Drop mouse Y (no more mouse-walking) | Planned |
+| 2 | Drop mouse Y (no more mouse-walking) | Built, waiting on in-game test |
 | 3 | Mouse X turns, sensitivity in an INI | Planned |
 | 4 | WASD movement | Planned |
 | 5 | Mouse Y aims up and down | Needs research |
