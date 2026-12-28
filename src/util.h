@@ -38,6 +38,7 @@ typedef struct {
     uint8_t strafe_held; /* bit 0: A held, bit 1: D held */
     uint8_t activate_tap; /* E pressed: tap A (activate) on the next key read; the caller clears it once sent */
     uint8_t weapon_tap;   /* R pressed: tap W (weapon change); the caller queues it and clears this */
+    uint8_t walk_direct;  /* W/S/A/D move through a code patch, so their presses send no arrows (arrows tilt the aim) */
 } sote_key_state;
 
 typedef struct {

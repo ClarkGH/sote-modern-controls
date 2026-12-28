@@ -119,6 +119,10 @@ int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, 
         return 1;
     }
     if (dik == DIK_W || dik == DIK_S) {
+        /* Releases still send the arrow up, so a key pressed before walk_direct was set can't stick. */
+        if (st->walk_direct && down) {
+            return 0;
+        }
         out[0].dik = dik == DIK_W ? DIK_UP : DIK_DOWN;
         out[0].down = down;
         return 1;
@@ -156,8 +160,10 @@ int sote_translate_key(sote_key_state *st, uint32_t dik, int down, int on_foot, 
             out[n++].down = 1;
         }
         st->strafe_held |= bit;
-        out[n].dik = arrow;
-        out[n++].down = 1;
+        if (!st->walk_direct) {
+            out[n].dik = arrow;
+            out[n++].down = 1;
+        }
     } else {
         out[n].dik = arrow;
         out[n++].down = 0;

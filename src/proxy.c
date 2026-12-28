@@ -412,7 +412,11 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
     }
     static sote_strafe_keys visible;
     sote_key_event strafe_out[3];
-    int m = sote_strafe_reconcile(&visible, sote_strafe_target(g_key_state.strafe_held, g_key_state.activate_tap), strafe_out);
+    sote_strafe_keys target = sote_strafe_target(g_key_state.strafe_held, g_key_state.activate_tap);
+    if (g_key_state.walk_direct) {
+        target.left = target.right = 0;
+    }
+    int m = sote_strafe_reconcile(&visible, target, strafe_out);
     g_key_state.activate_tap = 0; /* A went down this read (or was already down); next read lets it up */
     di_object_data stamp = {0, 0, GetTickCount(), 0};
     for (int k = 0; k < m; k++) {

@@ -98,6 +98,21 @@ static void test_translate_w_s(void) {
     CHECK(run(&st, 0x1F, 1, 1, out) == 1 && out[0].dik == 0xD0 && out[0].down == 1);
 }
 
+static void test_translate_walk_direct(void) {
+    sote_key_state st = {0};
+    sote_key_event out[3];
+    CHECK(run(&st, 0x11, 1, 1, out) == 1 && out[0].dik == 0xC8 && out[0].down == 1);
+    st.walk_direct = 1;
+    CHECK(run(&st, 0x11, 0, 1, out) == 1 && out[0].dik == 0xC8 && out[0].down == 0);
+    CHECK(run(&st, 0x1F, 1, 1, out) == 0);
+    CHECK(run(&st, 0x1F, 0, 1, out) == 1 && out[0].dik == 0xD0 && out[0].down == 0);
+    CHECK(run(&st, 0x11, 1, 0, out) == 1 && out[0].dik == 0x11 && out[0].down == 1);
+    CHECK(run(&st, 0x1E, 1, 1, out) == 1 && out[0].dik == 0x1E && out[0].down == 1);
+    CHECK(run(&st, 0x20, 1, 1, out) == 0 && st.strafe_held == 3);
+    CHECK(run(&st, 0x1E, 0, 1, out) == 1 && out[0].dik == 0xCB && out[0].down == 0);
+    CHECK(run(&st, 0x20, 0, 1, out) == 2 && out[0].dik == 0xCD && out[1].dik == 0x1E && out[1].down == 0);
+}
+
 static void test_translate_strafe(void) {
     sote_key_state st = {0};
     sote_key_event out[3];
@@ -343,6 +358,7 @@ int main(void) {
     test_strafe_target_activate();
     test_translate_activate();
     test_translate_weapon_key();
+    test_translate_walk_direct();
     test_wrap_degrees();
     test_turn_heading();
     test_wheel();

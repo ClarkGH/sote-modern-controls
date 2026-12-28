@@ -1,6 +1,6 @@
 # sote-modern-controls
 
-Linux only. 
+Linux only. Windows may work, but it's untested.
 
 Modern mouse and keyboard controls for the Steam/PC release of *Star Wars: Shadows of the Empire* (1997). In the original, moving the mouse up and down walks Dash forward and back. This mod fixes that so the mouse turns and aims while WASD moves, like a current third-person game.
 
