@@ -13,12 +13,12 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | Slice | What it does | State |
 |---|---|---|
 | 1 | Proxy that loads under Proton and logs | Done |
-| 2 | Mouse up/down no longer walks Dash during on-foot play; menus and V-aiming keep it | Done |
+| 2 | Mouse up/down no longer walks Dash during on-foot play; menus and aiming (Space) keep it | Done |
 | 3 | W/S walk forward/back | Done |
 | 4 | A/D strafe left/right; E activates and the mouse wheel or R changes weapon (the game had those on A and W) | Done |
 | 5 | Turn with the mouse while strafing, without jitter | Done |
 | 6 | Mouse turn speed setting in the INI (`turn_speed`) | Done |
-| 7 | Always aim: mouse up/down aims without holding V | Planned; first check whether aiming still lets Dash walk |
+| 7 | Always aim: mouse up/down aims without holding the aim key | Planned; first check whether aiming still lets Dash walk |
 | 8 | Vehicle and ship levels: confirm they keep the original controls | In progress: stages 1 and 3 keep the original controls; other levels unchecked |
 | 9 | Release: a zip with the DLL, INI and install steps | Planned |
 
