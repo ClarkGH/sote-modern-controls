@@ -20,6 +20,23 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 
 > Built with help from Claude Code. 100% vibe coded to get the reverse engineering done. I do not have the skillset, patience, or the time to do it myself. I'm a frontend UX/UI guy, the paste eater family of software engineering. I wanted to play SotE without the mouse moving me forward, and I wanted to be able to aim up and down without pressing a button.
 
+## Controls (on-foot levels)
+
+| Key | Does |
+|---|---|
+| Mouse left/right | turn |
+| W / S | walk forward / back |
+| A / D | strafe left / right |
+| Space + mouse up/down | aim up / down |
+| E | activate |
+| Mouse wheel or R | change weapon |
+| Q | jetpack (unchanged) |
+
+> [!NOTE]
+> Mouse up/down does nothing unless you're aiming. By default you hold Space to aim. To tap Space on and off instead, or to aim all the time, set `aim_mode=toggle` or `aim_mode=always` in `sote-modern-controls.ini`. You can walk, strafe and turn while aiming.
+
+Full controls, settings and how it works: [docs/how-it-works.md](https://github.com/ClarkGH/sote-modern-controls/blob/master/docs/how-it-works.md).
+
 ## Status
 
 | Slice | What it does | State |
