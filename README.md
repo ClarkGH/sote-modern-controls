@@ -1,7 +1,5 @@
 # sote-modern-controls
 
-Linux only. Windows may work, but it's untested.
-
 > [!WARNING]
 > Early release (0.1). Tested only on Linux with the Steam version. Not tested yet:
 >
