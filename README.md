@@ -2,6 +2,20 @@
 
 Linux only. Windows may work, but it's untested.
 
+> [!WARNING]
+> Early release (0.1). Tested only on Linux with the Steam version. Not tested yet:
+>
+> - Windows. It should load from `Sdata/` with no launch options, but nobody has tried it.
+> - Other copies of the game (GOG, disc). If the game's code differs, walking while aiming turns itself off and the log says so; the rest may misbehave.
+> - Vehicle and ship levels other than stages 1 and 3. They should keep the original controls.
+>
+> If something breaks:
+>
+> 1. Delete `Sdata/dinput.dll` to go back to the original game.
+> 2. Create an issue in the git repo.
+> 3. Write up a bug of what went wrong and how to replicate.
+> 4. Paste or upload your log for review (`Sdata/sote-modern-controls.log`).
+
 Modern mouse and keyboard controls for the Steam/PC release of *Star Wars: Shadows of the Empire* (1997). In the original, moving the mouse up and down walks Dash forward and back. This mod fixes that so the mouse turns and aims while WASD moves, like a current third-person game.
 
 It's a drop-in `dinput.dll` that sits between the game and Windows' input library and rewrites the input before the game sees it. To let Dash move while aiming, it also adjusts the game's movement code in memory while it runs. The game's own files are never changed.
@@ -20,7 +34,7 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | 6 | Mouse turn speed setting in the INI (`turn_speed`) | Done |
 | 7 | Always aim: mouse up/down aims while walking, without holding the aim key | Done: walk, strafe and turn while aiming (`free_aim`); Space aims non-inverted (`invert_aim`), held, toggled or always on (`aim_mode`) |
 | 8 | Vehicle and ship levels: confirm they keep the original controls | In progress: stages 1 and 3 keep the original controls; other levels unchecked |
-| 9 | Release: a zip with the DLL, INI and install steps | Planned |
+| 9 | Release: a zip with the DLL, INI and install steps | Done (`make dist`) |
 
 Scope: the on-foot, third-person Dash levels. Vehicle and ship levels keep the original controls for now.
 
@@ -34,11 +48,12 @@ Needs `make`, `gcc` (for tests) and the 32-bit Windows cross-compiler:
 sudo apt install mingw-w64
 make test   # helper unit tests, run natively
 make        # builds build/dinput.dll
+make dist   # builds build/sote-modern-controls-0.1.0.zip (VERSION=x.y.z to change)
 ```
 
 ## Install (Linux, Steam + Proton)
 
-1. Copy `build/dinput.dll` into the game's `Sdata/` folder, next to `Shadows.exe`.
+1. Copy `dinput.dll` (from the release zip, or `build/` if you built it) into the game's `Sdata/` folder, next to `Shadows.exe`.
 2. In Steam, set the game's launch options to:
    ```
    WINEDLLOVERRIDES="dinput=n,b" %command%
