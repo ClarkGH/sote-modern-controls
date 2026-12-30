@@ -15,8 +15,11 @@ Shadows.exe ──► our dinput.dll ──► real dinput.dll (Proton/Windows)
 | Input | Original game | With the mod (on-foot levels) |
 |---|---|---|
 | Mouse left/right | turns Dash | unchanged |
-| Mouse up/down | walks Dash forward/back | ignored, unless aiming (Space; held, toggled or always on with `aim_mode`) |
-| Mouse up/down while holding Space | aims down/up (inverted) | aims up/down (`invert_aim`) |
+| Mouse up/down | walks Dash forward/back | ignored, unless aiming (right click; held, toggled or always on with `aim_mode`) |
+| Mouse up/down while aiming | aims down/up (inverted) | aims up/down (`invert_aim`) |
+| Right click | jumps | aims, like Space did (`swap_aim_right_click`) |
+| Space | aims | jumps |
+| Stop aiming | view keeps its last up/down angle | view levels out |
 | W / S | W changes weapon | forward / back, aiming or not ([how](#walking-while-aiming)) |
 | Mouse wheel / R | — | weapon change (a quick tap of W) |
 | A / D | A activates; A + mouse strafes | strafe left / right, aiming or not (A held as the strafe modifier) |
@@ -29,7 +32,7 @@ The game uses the same mouse movement for menus and walking. The DLL tells them 
 
 ## Hooking
 
-DirectInput objects are COM objects: each one points to a table of function pointers (a vtable). After the real `DirectInputCreateA` returns, we overwrite `CreateDevice` in that table. When the game creates the mouse and keyboard, we overwrite `GetDeviceState` (where mouse Y is dropped), `GetDeviceData` (where keys are rewritten) and a few setup calls that only log.
+DirectInput objects are COM objects: each one points to a table of function pointers (a vtable). After the real `DirectInputCreateA` returns, we overwrite `CreateDevice` in that table. When the game creates the mouse and keyboard, we overwrite `GetDeviceState` (where mouse Y is dropped), `GetDeviceData` (where keys and mouse buttons are rewritten) and a few setup calls that only log.
 
 Patching the table in place, instead of wrapping each object, is less code. The catch is that every object sharing the table gets hooked, so the originals are stored per table and devices are told apart by pointer.
 
@@ -49,6 +52,7 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 | Section | Key | Default | Meaning |
 |---|---|---|---|
 | `mouse` | `aim_key` | `SPACE` | Holding it lets mouse up/down through, for aiming (A–Z, 0–9 or `SPACE`) |
+| `mouse` | `swap_aim_right_click` | `1` | During on-foot play, right click aims and the aim key jumps (right click's original action). `0` keeps aiming on the aim key ([how](#aim-and-jump-swap)) |
 | `mouse` | `invert_aim` | `1` | Flips aiming so mouse up aims up; `0` keeps the game's inverted aim |
 | `mouse` | `aim_mode` | `hold` | `hold` aims while the aim key is held; `toggle` taps it on and off; `always` aims all through on-foot play. Leaving on-foot play (menus, pause) stops aiming, so the key never sticks in a menu |
 | `mouse` | `free_aim` | `1` | Walk, strafe and turn while aiming ([how](#walking-while-aiming)); `0` keeps the game rooting Dash while aiming |
@@ -84,6 +88,17 @@ The game stops Dash in place while you aim, and sends mouse left/right to his he
 The values are scaled so walking and strafing match the game's original keyboard speeds. With the change in, W/S/A/D no longer press the arrow keys: in aim mode the arrows moved the aim.
 
 Every spot is checked against the expected code first. If any differs (another version of the game, say), nothing is changed, the log says so, and the mod falls back to the arrow keys.
+
+The game only updates Dash's up/down look while aiming, so after aiming he'd keep staring up or down. When aim turns off, the DLL sets the game's look values back to level. It keeps doing so for the frame or two until the game sees aim off too.
+
+## Aim and jump swap
+
+The game reads right click twice: in the polled mouse state and as buffered mouse events. During on-foot play the DLL:
+
+- hides real right clicks in both, and sends the game the aim key while right click is held (or toggles aim, with `aim_mode=toggle`);
+- hides the aim key and reports the right button as held while it's down, so the game jumps.
+
+Menus and vehicle levels see both as they are. Leaving on-foot play releases anything the DLL was holding, so nothing sticks.
 
 ## Slices
 

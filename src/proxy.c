@@ -67,6 +67,10 @@ static LONG g_level_value = 12;
 static sote_key_state g_key_state;
 static sote_aim g_aim;
 static uint32_t g_aim_dik = 0x39; /* the aim key's DirectInput scan code */
+/* On foot, right click aims and the aim key does the game's right click. */
+static sote_swap g_swap;
+static int g_swap_enabled = 1;
+#define MOUSE_RIGHT_BUTTON 13 /* byte offset in DIMOUSESTATE: three LONG axes, then buttons */
 /* Weapon change is the game's W, which now walks; the mouse wheel sends it instead. */
 static sote_wheel g_wheel;
 /* Holding the strafe key makes the game's mouse strafe instead of turn, and Dash keeps his heading (degrees
@@ -142,12 +146,13 @@ static void load_config(void) {
     g_strafe_turn_scale = sote_parse_float(value, 0.06f);
     g_invert_aim = GetPrivateProfileIntA("mouse", "invert_aim", 1, path) != 0;
     g_free_aim = GetPrivateProfileIntA("mouse", "free_aim", 1, path) != 0;
+    g_swap_enabled = GetPrivateProfileIntA("mouse", "swap_aim_right_click", 1, path) != 0;
     GetPrivateProfileStringA("mouse", "aim_turn_scale", "0.05", value, sizeof value, path);
     g_aim_turn_scale = sote_parse_float(value, 0.05f);
     GetPrivateProfileStringA("mouse", "turn_speed", "1", value, sizeof value, path);
     g_turn_speed = sote_parse_turn_speed(value, 1.0f);
-    log_line("config: aim_mode=%d aim_dik=0x%02lX free_aim=%d aim_turn_scale=%g", g_aim.mode,
-             (unsigned long)g_aim_dik, g_free_aim, (double)g_aim_turn_scale);
+    log_line("config: aim_mode=%d aim_dik=0x%02lX swap_aim_right_click=%d free_aim=%d aim_turn_scale=%g",
+             g_aim.mode, (unsigned long)g_aim_dik, g_swap_enabled, g_free_aim, (double)g_aim_turn_scale);
     log_line("config: aim_key=0x%02X gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
              "wasd=%s player_pointer=0x%08lX heading_offset=0x%lX strafe_turn_scale=%g turn_speed=%g invert_aim=%d (from %s)",
              g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, (unsigned long)g_level_flag,
@@ -260,7 +265,7 @@ static int gameplay_active(void) {
 /* The game reads keys from window messages, so we ask Windows for the physical key state ourselves. */
 static int aim_key_held(void) {
     static int was_held = -1;
-    int held = (GetAsyncKeyState(g_aim_key) & 0x8000) != 0;
+    int held = (GetAsyncKeyState(g_swap_enabled ? VK_RBUTTON : g_aim_key) & 0x8000) != 0;
     if (held != was_held) {
         log_line("aim key %s", held ? "down" : "up");
         was_held = held;
@@ -342,6 +347,11 @@ static void turn_while_strafing(LONG *mouse_x) {
 /* The game reads these instead of its stick once the movement patch is in (docs/how-it-works.md#walking-while-aiming). */
 static volatile float g_walk[SOTE_WALK_VALUES];
 #define STICK_X 0x8A5C60 /* the game's stick X, which mouse X drives when not aiming */
+#define N64_BUTTONS 0x8A5C68 /* the game's virtual controller buttons; 0x400 = aim */
+/* The game's aim look (yaw, pitch, then copies of both). It only updates them while aiming, so the view would keep
+   its last pitch after aim off; the DLL zeroes them then. */
+#define AIM_LOOK 0x6F09FC
+#define AIM_LOOK_COUNT 4
 static float g_aim_turn;
 
 static int apply_move_patch(void) {
@@ -405,6 +415,21 @@ static void update_free_aim(LONG *mouse, int on_foot) {
     g_walk[SOTE_TURN_X] = sote_turn_x(g_aim_turn, stick_x);
 }
 
+static void level_look(int aiming, int on_foot) {
+    static sote_level level;
+    int game_aim = writable_float(N64_BUTTONS) && (*(volatile DWORD *)(uintptr_t)N64_BUTTONS & 0x400);
+    if (!sote_level_step(&level, aiming, game_aim) || !on_foot) {
+        return;
+    }
+    if (!writable_float(AIM_LOOK) || !writable_float(AIM_LOOK + (AIM_LOOK_COUNT - 1) * sizeof(float))) {
+        return;
+    }
+    volatile float *look = (volatile float *)(uintptr_t)AIM_LOOK;
+    for (int i = 0; i < AIM_LOOK_COUNT; i++) {
+        look[i] = 0.0f;
+    }
+}
+
 /* On-foot play reads mouse movement from the polled state; mouse Y there walks Dash, so it's dropped. */
 static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     HRESULT hr = ((get_state_fn)find_vtbl(self)->orig[DEV_GET_DEVICE_STATE])(self, size, data);
@@ -416,7 +441,14 @@ static HRESULT WINAPI hook_dev_get_state(void *self, DWORD size, void *data) {
     if (is_mouse) {
         update_free_aim((LONG *)data, on_foot);
     }
+    if (is_mouse && g_swap_enabled && size > MOUSE_RIGHT_BUTTON) {
+        BYTE *right = (BYTE *)data + MOUSE_RIGHT_BUTTON;
+        *right = sote_swap_right_button(&g_swap, *right, on_foot);
+    }
     int aiming = on_foot && (g_aim.mode == SOTE_AIM_HOLD ? aim_key_held() : g_aim.visible);
+    if (is_mouse) {
+        level_look(aiming, on_foot);
+    }
     int drop = on_foot && !aiming;
     if (drop) {
         sote_drop_mouse_y_state(data, size);
@@ -486,6 +518,10 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
     for (DWORD i = 0; i < count; i++) {
         const di_object_data *it = (const di_object_data *)((const BYTE *)items + i * obj_size);
         int down = (it->dwData & 0x80) != 0;
+        if (g_swap_enabled && (it->dwOfs & 0xFF) == g_aim_dik && !sote_swap_key(&g_swap, down, playing)) {
+            log_key(g_aim_dik, down, " -> right click");
+            continue;
+        }
         if ((it->dwOfs & 0xFF) == g_aim_dik && g_aim.mode != SOTE_AIM_HOLD) {
             int pass = sote_aim_key(&g_aim, down, playing);
             log_key(g_aim_dik, down, pass ? "" : " -> aim mode");
@@ -520,6 +556,20 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
         push_pending(&stamp, strafe_out[k].dik, strafe_out[k].down);
     }
     sote_key_event aim_out[1];
+    if (g_swap_enabled) {
+        int right = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        if (g_aim.mode == SOTE_AIM_HOLD) {
+            if (sote_swap_hold_reconcile(&g_swap, right, playing, g_aim_dik, aim_out)) {
+                log_line("right click: aim %s", aim_out[0].down ? "on" : "off");
+                push_pending(&stamp, aim_out[0].dik, aim_out[0].down);
+            }
+        } else {
+            int edge = sote_swap_right_edge(&g_swap, right);
+            if (edge && playing) {
+                sote_aim_key(&g_aim, edge > 0, 1);
+            }
+        }
+    }
     if (sote_aim_reconcile(&g_aim, playing, g_aim_dik, aim_out)) {
         log_line("aim %s (aim_mode %d)", aim_out[0].down ? "on" : "off", g_aim.mode);
         push_pending(&stamp, aim_out[0].dik, aim_out[0].down);
@@ -544,12 +594,41 @@ static DWORD rewrite_keys(di_object_data *items, DWORD obj_size, DWORD count, DW
     return written;
 }
 
+/* The game also reads mouse buttons as buffered events. On foot the real right button is kept from it and the
+   aim key's state is sent in its place (see sote_swap_right_reconcile). */
+static DWORD rewrite_mouse_buttons(di_object_data *items, DWORD obj_size, DWORD count, DWORD capacity) {
+    int playing = gameplay_active();
+    DWORD kept = 0;
+    for (DWORD i = 0; i < count; i++) {
+        di_object_data *it = (di_object_data *)((BYTE *)items + i * obj_size);
+        if (it->dwOfs == MOUSE_RIGHT_BUTTON) {
+            g_swap.right_real = (it->dwData & 0x80) != 0;
+            continue;
+        }
+        if (kept != i) {
+            memcpy((BYTE *)items + kept * obj_size, it, sizeof(di_object_data));
+        }
+        kept++;
+    }
+    int down;
+    if (kept < capacity && sote_swap_right_reconcile(&g_swap, playing, &down)) {
+        di_object_data ev = {MOUSE_RIGHT_BUTTON, down ? 0x80 : 0, GetTickCount(), 0};
+        memcpy((BYTE *)items + kept * obj_size, &ev, sizeof ev);
+        kept++;
+    }
+    return kept;
+}
+
 static HRESULT WINAPI hook_dev_get_data(void *self, DWORD obj_size, di_object_data *items, DWORD *inout,
                                         DWORD flags) {
     DWORD capacity = inout ? *inout : 0;
     HRESULT hr = ((get_data_fn)find_vtbl(self)->orig[DEV_GET_DEVICE_DATA])(self, obj_size, items, inout, flags);
     EnterCriticalSection(&g_lock);
     tracked_device *d = find_device(self);
+    if (d && d->kind == DEV_MOUSE && g_swap_enabled && SUCCEEDED(hr) && items && inout && flags == 0 &&
+        obj_size >= sizeof(di_object_data)) {
+        *inout = rewrite_mouse_buttons(items, obj_size, *inout, capacity);
+    }
     /* flags 0 only: a peek (DIGDD_PEEK) must not consume our queue. */
     if (d && d->kind == DEV_KEYBOARD && SUCCEEDED(hr) && items && inout && flags == 0 &&
         obj_size >= sizeof(di_object_data)) {
@@ -564,6 +643,10 @@ static HRESULT WINAPI hook_dev_set_format(void *self, const di_data_format *fmt)
     if (fmt) {
         log_line("%s SetDataFormat datasize=%lu objs=%lu -> 0x%08lX", dev_name(self), (unsigned long)fmt->dwDataSize,
                  (unsigned long)fmt->dwNumObjs, (unsigned long)hr);
+        const DWORD *obj = (const DWORD *)fmt->rgodf; /* DIOBJECTDATAFORMAT: pguid, dwOfs, dwType, dwFlags */
+        for (DWORD i = 0; obj && fmt->dwNumObjs <= 8 && i < fmt->dwNumObjs; i++, obj += 4) {
+            log_line("  obj %lu ofs=%lu type=0x%08lX", (unsigned long)i, (unsigned long)obj[1], (unsigned long)obj[2]);
+        }
     }
     return hr;
 }

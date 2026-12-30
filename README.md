@@ -1,7 +1,7 @@
 # sote-modern-controls
 
 > [!WARNING]
-> Early release (0.1). Tested only on Linux with the Steam version. Not tested yet:
+> Early release (0.2). Tested only on Linux with the Steam version. Not tested yet:
 >
 > - Windows. It should load from `Sdata/` with no launch options, but nobody has tried it.
 > - Other copies of the game (GOG, disc). If the game's code differs, walking while aiming turns itself off and the log says so; the rest may misbehave.
@@ -27,13 +27,14 @@ It's a drop-in `dinput.dll` that sits between the game and Windows' input librar
 | Mouse left/right | turn |
 | W / S | walk forward / back |
 | A / D | strafe left / right |
-| Space + mouse up/down | aim up / down |
+| Right click + mouse up/down | aim up / down |
+| Space | jump |
 | E | activate |
 | Mouse wheel or R | change weapon |
 | Q | jetpack (unchanged) |
 
 > [!NOTE]
-> Mouse up/down does nothing unless you're aiming. By default you hold Space to aim. To tap Space on and off instead, or to aim all the time, set `aim_mode=toggle` or `aim_mode=always` in `sote-modern-controls.ini`. You can walk, strafe and turn while aiming.
+> Mouse up/down does nothing unless you're aiming. By default you hold right click to aim. To tap it on and off instead, or to aim all the time, set `aim_mode=toggle` or `aim_mode=always` in `sote-modern-controls.ini`. You can walk, strafe and turn while aiming. To keep aiming on Space, set `swap_aim_right_click=0`.
 
 Full controls, settings and how it works: [docs/how-it-works.md](https://github.com/ClarkGH/sote-modern-controls/blob/master/docs/how-it-works.md).
 
@@ -50,6 +51,7 @@ Full controls, settings and how it works: [docs/how-it-works.md](https://github.
 | 7 | Always aim: mouse up/down aims while walking, without holding the aim key | Done: walk, strafe and turn while aiming (`free_aim`); Space aims non-inverted (`invert_aim`), held, toggled or always on (`aim_mode`) |
 | 8 | Vehicle and ship levels: confirm they keep the original controls | In progress: stages 1 and 3 keep the original controls; other levels unchecked |
 | 9 | Release: a zip with the DLL, INI and install steps | Done (`make dist`) |
+| 10 | Right click aims and Space jumps; the view levels out when you stop aiming | Done (`swap_aim_right_click`) |
 
 Scope: the on-foot, third-person Dash levels. Vehicle and ship levels keep the original controls for now.
 
@@ -63,7 +65,7 @@ Needs `make`, `gcc` (for tests) and the 32-bit Windows cross-compiler:
 sudo apt install mingw-w64
 make test   # helper unit tests, run natively
 make        # builds build/dinput.dll
-make dist   # builds build/sote-modern-controls-0.1.1.zip (VERSION=x.y.z to change)
+make dist   # builds build/sote-modern-controls-0.2.0.zip (VERSION=x.y.z to change)
 ```
 
 ## Install (Linux, Steam + Proton)

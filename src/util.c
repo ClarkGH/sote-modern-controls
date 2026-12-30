@@ -428,3 +428,79 @@ uint32_t sote_field_address(uint32_t base, uint32_t offset) {
     }
     return base + offset;
 }
+
+int sote_swap_key(sote_swap *s, int down, int on_foot) {
+    if (!s) {
+        return 1;
+    }
+    if (!on_foot) {
+        s->key_held = 0;
+        return 1;
+    }
+    s->key_held = (uint8_t)(down != 0);
+    return 0;
+}
+
+uint8_t sote_swap_right_button(const sote_swap *s, uint8_t raw, int on_foot) {
+    if (!s || !on_foot) {
+        return raw;
+    }
+    return s->key_held ? 0x80 : 0;
+}
+
+int sote_swap_right_edge(sote_swap *s, int right_now) {
+    if (!s) {
+        return 0;
+    }
+    int now = right_now != 0;
+    int edge = now == s->right_was ? 0 : (now ? 1 : -1);
+    s->right_was = (uint8_t)now;
+    return edge;
+}
+
+int sote_swap_hold_reconcile(sote_swap *s, int right_now, int on_foot, uint32_t dik, sote_key_event out[1]) {
+    if (!s || !out) {
+        return 0;
+    }
+    int want = on_foot && right_now;
+    if (want == s->aim_sent) {
+        return 0;
+    }
+    s->aim_sent = (uint8_t)want;
+    out[0].dik = dik;
+    out[0].down = (uint8_t)want;
+    return 1;
+}
+
+int sote_swap_right_reconcile(sote_swap *s, int on_foot, int *down) {
+    if (!s || !down) {
+        return 0;
+    }
+    int want = on_foot ? s->key_held : s->right_real;
+    if (want == s->right_sent) {
+        return 0;
+    }
+    s->right_sent = (uint8_t)want;
+    *down = want;
+    return 1;
+}
+
+int sote_level_step(sote_level *l, int aiming, int game_aim) {
+    if (!l) {
+        return 0;
+    }
+    if (aiming) {
+        l->was_aiming = 1;
+        l->frames = 0;
+        return 0;
+    }
+    if (l->was_aiming) {
+        l->was_aiming = 0;
+        l->frames = SOTE_LEVEL_FRAMES;
+    }
+    if (!l->frames) {
+        return 0;
+    }
+    l->frames = game_aim ? (uint8_t)(l->frames - 1) : 0;
+    return 1;
+}

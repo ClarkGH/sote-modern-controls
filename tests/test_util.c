@@ -227,6 +227,86 @@ static void test_wrap_degrees(void) {
     CHECK(isnan(sote_wrap_degrees(NAN)));
 }
 
+static void test_swap(void) {
+    sote_swap s = {0};
+    CHECK(sote_swap_key(&s, 1, 0) == 1 && !s.key_held);
+    CHECK(sote_swap_right_button(&s, 0x80, 0) == 0x80);
+    CHECK(sote_swap_key(&s, 1, 1) == 0 && s.key_held);
+    CHECK(sote_swap_right_button(&s, 0, 1) == 0x80);
+    CHECK(sote_swap_right_button(&s, 0x80, 1) == 0x80);
+    CHECK(sote_swap_key(&s, 0, 1) == 0 && !s.key_held);
+    CHECK(sote_swap_right_button(&s, 0x80, 1) == 0); /* real right click hidden on foot */
+    CHECK(sote_swap_key(&s, 1, 1) == 0);
+    CHECK(sote_swap_key(&s, 0, 0) == 1 && !s.key_held); /* leaving foot drops the held state */
+    CHECK(sote_swap_key(NULL, 1, 1) == 1);
+    CHECK(sote_swap_right_button(NULL, 0x80, 1) == 0x80);
+}
+
+static void test_swap_right_reconcile(void) {
+    sote_swap s = {0};
+    int down = -1;
+    CHECK(sote_swap_right_reconcile(&s, 1, &down) == 0);
+    s.right_real = 1; /* real right click on foot: hidden */
+    CHECK(sote_swap_right_reconcile(&s, 1, &down) == 0);
+    s.key_held = 1; /* aim key on foot: game gets right click */
+    CHECK(sote_swap_right_reconcile(&s, 1, &down) == 1 && down == 1);
+    CHECK(sote_swap_right_reconcile(&s, 1, &down) == 0);
+    s.key_held = 0;
+    s.right_real = 0;
+    CHECK(sote_swap_right_reconcile(&s, 1, &down) == 1 && down == 0);
+    s.key_held = 1;
+    CHECK(sote_swap_right_reconcile(&s, 1, &down) == 1 && down == 1);
+    CHECK(sote_swap_right_reconcile(&s, 0, &down) == 1 && down == 0); /* leaving foot releases it */
+    s.right_real = 1;
+    CHECK(sote_swap_right_reconcile(&s, 0, &down) == 1 && down == 1); /* off foot: real button */
+    CHECK(sote_swap_right_reconcile(NULL, 0, &down) == 0);
+    CHECK(sote_swap_right_reconcile(&s, 0, NULL) == 0);
+}
+
+static void test_swap_right_edge(void) {
+    sote_swap s = {0};
+    CHECK(sote_swap_right_edge(&s, 0) == 0);
+    CHECK(sote_swap_right_edge(&s, 1) == 1);
+    CHECK(sote_swap_right_edge(&s, 1) == 0);
+    CHECK(sote_swap_right_edge(&s, 0) == -1);
+    CHECK(sote_swap_right_edge(NULL, 1) == 0);
+}
+
+static void test_swap_hold_reconcile(void) {
+    sote_swap s = {0};
+    sote_key_event out[1];
+    CHECK(sote_swap_hold_reconcile(&s, 0, 1, 0x39, out) == 0);
+    CHECK(sote_swap_hold_reconcile(&s, 1, 0, 0x39, out) == 0); /* off foot: right click is the game's own */
+    CHECK(sote_swap_hold_reconcile(&s, 1, 1, 0x39, out) == 1 && out[0].dik == 0x39 && out[0].down == 1);
+    CHECK(sote_swap_hold_reconcile(&s, 1, 1, 0x39, out) == 0);
+    CHECK(sote_swap_hold_reconcile(&s, 1, 0, 0x39, out) == 1 && out[0].down == 0); /* released on leaving foot */
+    CHECK(sote_swap_hold_reconcile(&s, 0, 1, 0x39, out) == 0);
+    CHECK(sote_swap_hold_reconcile(NULL, 1, 1, 0x39, out) == 0);
+}
+
+static void test_level_step(void) {
+    sote_level l = {0};
+    CHECK(sote_level_step(&l, 0, 0) == 0); /* never aimed */
+    CHECK(sote_level_step(&l, 1, 1) == 0);
+    CHECK(sote_level_step(&l, 0, 0) == 1); /* aim off, game already off: one zeroing */
+    CHECK(sote_level_step(&l, 0, 0) == 0);
+    CHECK(sote_level_step(&l, 1, 1) == 0);
+    CHECK(sote_level_step(&l, 0, 1) == 1); /* game still aiming: keep going */
+    CHECK(sote_level_step(&l, 0, 1) == 1);
+    CHECK(sote_level_step(&l, 0, 0) == 1);
+    CHECK(sote_level_step(&l, 0, 0) == 0);
+    CHECK(sote_level_step(&l, 1, 1) == 0);
+    int n = 0;
+    for (int i = 0; i < 100; i++) {
+        n += sote_level_step(&l, 0, 1); /* game never lets go: capped */
+    }
+    CHECK(n == SOTE_LEVEL_FRAMES);
+    CHECK(sote_level_step(&l, 1, 1) == 0);
+    CHECK(sote_level_step(&l, 0, 1) == 1);
+    CHECK(sote_level_step(&l, 1, 1) == 0); /* aim back on stops leveling */
+    CHECK(sote_level_step(NULL, 0, 0) == 0);
+}
+
 static void test_field_address(void) {
     CHECK(sote_field_address(0x100177B8, 0x14) == 0x100177CC);
     CHECK(sote_field_address(0, 0x14) == 0);
@@ -501,6 +581,11 @@ int main(void) {
     test_wrap_degrees();
     test_turn_heading();
     test_field_address();
+    test_swap();
+    test_swap_right_edge();
+    test_swap_right_reconcile();
+    test_level_step();
+    test_swap_hold_reconcile();
     test_wheel();
     test_on_foot();
     test_scale_axis();

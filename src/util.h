@@ -137,6 +137,31 @@ int sote_aim_key(sote_aim *a, int down, int on_foot);
 /* Brings what the game sees of the aim key in line with the mode; writes at most one event and returns how many. */
 int sote_aim_reconcile(sote_aim *a, int on_foot, uint32_t dik, sote_key_event out[1]);
 
+/* Aim key <-> right click swap during on-foot play. */
+typedef struct {
+    uint8_t key_held;   /* the aim key is down on foot, so the game sees right click */
+    uint8_t right_was;  /* right button at the last poll */
+    uint8_t aim_sent;   /* hold mode: the game was sent an aim key press for right click */
+    uint8_t right_real; /* real right button, from buffered mouse events */
+    uint8_t right_sent; /* right button as last sent in buffered mouse events */
+} sote_swap;
+
+/* Handles a physical aim key event. Returns 1 if it should reach the game unchanged (off foot). */
+int sote_swap_key(sote_swap *s, int down, int on_foot);
+
+/* The right button byte the game should see: the aim key's state on foot, the real one otherwise. */
+uint8_t sote_swap_right_button(const sote_swap *s, uint8_t raw, int on_foot);
+
+/* Polls the right button: returns 1 for a press, -1 for a release, 0 for no change. */
+int sote_swap_right_edge(sote_swap *s, int right_now);
+
+/* Buffered mouse right button: real events only update right_real (the caller drops them). Returns 1 and sets
+   *down when the game should get an event: the aim key's state on foot, the real button otherwise. */
+int sote_swap_right_reconcile(sote_swap *s, int on_foot, int *down);
+
+/* Hold mode: aim key held for the game while right click is held on foot; writes at most one event. */
+int sote_swap_hold_reconcile(sote_swap *s, int right_now, int on_foot, uint32_t dik, sote_key_event out[1]);
+
 /* True during on-foot play: the mode reads its on-foot value and the level kind reads its on-foot value. */
 int sote_on_foot(long mode, long mode_on_foot, long level, long level_on_foot);
 
@@ -146,6 +171,18 @@ float sote_wrap_degrees(float deg);
 /* Turns a heading in [0, 360] by mouse X (right lowers it), wrapped into [0, 360). Returns NaN if heading
    isn't a finite value in that range, so the caller leaves it alone. */
 float sote_turn_heading(float heading, long mouse_x, float scale);
+
+/* Leveling the aim look after aim off. */
+typedef struct {
+    uint8_t was_aiming;
+    uint8_t frames; /* frames left to keep leveling */
+} sote_level;
+
+#define SOTE_LEVEL_FRAMES 30
+
+/* Call once per frame. Returns 1 when the look should be zeroed: from the frame aim turns off until the game's
+   own aim bit has cleared (it can lag a frame), at most SOTE_LEVEL_FRAMES frames. */
+int sote_level_step(sote_level *l, int aiming, int game_aim);
 
 /* base + offset, or 0 if base is 0 or the sum wraps past 4 GB. */
 uint32_t sote_field_address(uint32_t base, uint32_t offset);
