@@ -147,6 +147,9 @@ float sote_wrap_degrees(float deg);
    isn't a finite value in that range, so the caller leaves it alone. */
 float sote_turn_heading(float heading, long mouse_x, float scale);
 
+/* base + offset, or 0 if base is 0 or the sum wraps past 4 GB. */
+uint32_t sote_field_address(uint32_t base, uint32_t offset);
+
 /* Parses a decimal number like "0.15" or "-2". Anything else (empty, junk, trailing text) returns fallback. */
 float sote_parse_float(const char *text, float fallback);
 

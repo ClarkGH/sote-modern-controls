@@ -421,3 +421,10 @@ float sote_aim_turn(long mouse_x, float scale, float turn_speed) {
     }
     return t > 1.0f ? 1.0f : t < -1.0f ? -1.0f : t;
 }
+
+uint32_t sote_field_address(uint32_t base, uint32_t offset) {
+    if (base == 0 || offset > UINT32_MAX - base) {
+        return 0;
+    }
+    return base + offset;
+}

@@ -63,7 +63,7 @@ Needs `make`, `gcc` (for tests) and the 32-bit Windows cross-compiler:
 sudo apt install mingw-w64
 make test   # helper unit tests, run natively
 make        # builds build/dinput.dll
-make dist   # builds build/sote-modern-controls-0.1.0.zip (VERSION=x.y.z to change)
+make dist   # builds build/sote-modern-controls-0.1.1.zip (VERSION=x.y.z to change)
 ```
 
 ## Install (Linux, Steam + Proton)

@@ -57,7 +57,8 @@ One key event can become two, so extras that don't fit the game's buffer wait fo
 | `mouse` | `gameplay_value` | `8` | What that value reads during on-foot play |
 | `mouse` | `level_flag` | `0x766D38` | Game value for the kind of level |
 | `mouse` | `level_value` | `12` | What that value reads in on-foot levels |
-| `mouse` | `strafe_heading` | `0x100177CC` | Dash's heading while strafing, in the game's `data04.dll` |
+| `mouse` | `player_pointer` | `0x8A5F8C` | Where the game keeps its pointer to Dash |
+| `mouse` | `heading_offset` | `0x14` | Where Dash's heading sits inside him (0–360 degrees) |
 | `mouse` | `turn_speed` | `1` | Mouse turn speed on foot, normal and strafing (`2` = twice as fast, up to `10`) |
 | `mouse` | `strafe_turn_scale` | `0.06` | Degrees of turn per unit of mouse movement while strafing |
 | `keys` | `wasd` | `1` | `0` turns off the W/A/S/D, E, R and mouse wheel mapping |
@@ -66,9 +67,9 @@ If `gameplay_flag` can't be read safely, the DLL drops mouse Y everywhere instea
 
 ## Turning while strafing
 
-Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While strafing, Dash faces the heading saved when the strafe began (`strafe_heading`, 0–360 degrees). While A/D are held, the DLL keeps A held and turns Dash itself: it moves your mouse left/right into that saved heading and hides the movement from the game, so it doesn't strafe with it too. `strafe_turn_scale` makes this match normal turning; `turn_speed` scales both.
+Holding A switches the game's mouse from turning to moving, so the game can't strafe and turn at once. While strafing, Dash keeps facing his current heading. While A/D are held, the DLL keeps A held and turns Dash itself: it moves your mouse left/right into that saved heading and hides the movement from the game, so it doesn't strafe with it too. `strafe_turn_scale` makes this match normal turning; `turn_speed` scales both.
 
-Dash's on-screen angle can't be used for this: the game rebuilds it from the saved heading every frame. The DLL only writes the heading if the memory is there and still holds a plausible heading, and only during on-foot play.
+Dash's on-screen angle can't be used for this: the game rebuilds it from the saved heading every frame. Each level stores Dash in a different spot, so the DLL finds him through the game's own pointer every frame (`player_pointer`, `heading_offset`) instead of using one fixed address. It only writes the heading if the memory is there and still holds a plausible heading, and only during on-foot play.
 
 An earlier version alternated strafe and turn frames instead. It worked but flickered, because releasing A ~30 times a second keeps dropping the game out of strafe mode.
 

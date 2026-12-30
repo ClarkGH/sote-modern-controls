@@ -227,6 +227,14 @@ static void test_wrap_degrees(void) {
     CHECK(isnan(sote_wrap_degrees(NAN)));
 }
 
+static void test_field_address(void) {
+    CHECK(sote_field_address(0x100177B8, 0x14) == 0x100177CC);
+    CHECK(sote_field_address(0, 0x14) == 0);
+    CHECK(sote_field_address(0xFFFFFFF0, 0x10) == 0);
+    CHECK(sote_field_address(0xFFFFFFF0, 0x0F) == 0xFFFFFFFF);
+    CHECK(sote_field_address(0x10000000, 0) == 0x10000000);
+}
+
 static void test_turn_heading(void) {
     CHECK(near(sote_turn_heading(100.0f, 0, 0.06f), 100.0f));
     CHECK(near(sote_turn_heading(100.0f, 100, 0.06f), 94.0f));
@@ -492,6 +500,7 @@ int main(void) {
     test_translate_walk_direct();
     test_wrap_degrees();
     test_turn_heading();
+    test_field_address();
     test_wheel();
     test_on_foot();
     test_scale_axis();

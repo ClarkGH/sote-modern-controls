@@ -69,9 +69,11 @@ static sote_aim g_aim;
 static uint32_t g_aim_dik = 0x39; /* the aim key's DirectInput scan code */
 /* Weapon change is the game's W, which now walks; the mouse wheel sends it instead. */
 static sote_wheel g_wheel;
-/* Holding the strafe key makes the game's mouse strafe instead of turn, and Dash keeps the heading saved when
-   the strafe began (in data04.dll, degrees 0..360; a right turn lowers it). The DLL turns that saved heading. */
-static uint32_t g_strafe_heading = 0x100177CC;
+/* Holding the strafe key makes the game's mouse strafe instead of turn, and Dash keeps his heading (degrees
+   0..360; a right turn lowers it). It sits in the player object, which each level's data DLL places
+   differently, so it's found through the game's pointer to that object every time. */
+static uint32_t g_player_pointer = 0x8A5F8C;
+static uint32_t g_heading_offset = 0x14;
 static float g_strafe_turn_scale = 0.06f;
 /* Multiplies mouse X during on-foot play, for normal turning and strafe turning alike. */
 static float g_turn_speed = 1.0f;
@@ -132,8 +134,10 @@ static void load_config(void) {
     g_level_flag = sote_parse_address(value, 0x766D38);
     g_level_value = (LONG)GetPrivateProfileIntA("mouse", "level_value", 12, path);
     g_wasd_enabled = GetPrivateProfileIntA("keys", "wasd", 1, path) != 0;
-    GetPrivateProfileStringA("mouse", "strafe_heading", "0x100177CC", value, sizeof value, path);
-    g_strafe_heading = sote_parse_address(value, 0x100177CC);
+    GetPrivateProfileStringA("mouse", "player_pointer", "0x8A5F8C", value, sizeof value, path);
+    g_player_pointer = sote_parse_address(value, 0x8A5F8C);
+    GetPrivateProfileStringA("mouse", "heading_offset", "0x14", value, sizeof value, path);
+    g_heading_offset = sote_parse_address(value, 0x14);
     GetPrivateProfileStringA("mouse", "strafe_turn_scale", "0.06", value, sizeof value, path);
     g_strafe_turn_scale = sote_parse_float(value, 0.06f);
     g_invert_aim = GetPrivateProfileIntA("mouse", "invert_aim", 1, path) != 0;
@@ -145,9 +149,9 @@ static void load_config(void) {
     log_line("config: aim_mode=%d aim_dik=0x%02lX free_aim=%d aim_turn_scale=%g", g_aim.mode,
              (unsigned long)g_aim_dik, g_free_aim, (double)g_aim_turn_scale);
     log_line("config: aim_key=0x%02X gameplay_flag=0x%08lX gameplay_value=%ld level_flag=0x%08lX level_value=%ld "
-             "wasd=%s strafe_heading=0x%08lX strafe_turn_scale=%g turn_speed=%g invert_aim=%d (from %s)",
+             "wasd=%s player_pointer=0x%08lX heading_offset=0x%lX strafe_turn_scale=%g turn_speed=%g invert_aim=%d (from %s)",
              g_aim_key, (unsigned long)g_gameplay_flag, g_gameplay_value, (unsigned long)g_level_flag,
-             g_level_value, g_wasd_enabled ? "on" : "off", (unsigned long)g_strafe_heading,
+             g_level_value, g_wasd_enabled ? "on" : "off", (unsigned long)g_player_pointer, (unsigned long)g_heading_offset,
              (double)g_strafe_turn_scale, (double)g_turn_speed, g_invert_aim, path);
 }
 
@@ -316,14 +320,16 @@ static void turn_while_strafing(LONG *mouse_x) {
     if (*mouse_x == 0) {
         return;
     }
-    if (!writable_float(g_strafe_heading)) {
+    uint32_t player = writable_float(g_player_pointer) ? *(volatile uint32_t *)(uintptr_t)g_player_pointer : 0;
+    uint32_t addr = sote_field_address(player, g_heading_offset);
+    if (!writable_float(addr)) {
         if (!warned) {
             warned = 1;
-            log_line("strafe heading 0x%08lX not usable; no turning while strafing", (unsigned long)g_strafe_heading);
+            log_line("strafe heading not usable (player 0x%08lX); no turning while strafing", (unsigned long)player);
         }
         return;
     }
-    volatile float *heading = (volatile float *)(uintptr_t)g_strafe_heading;
+    volatile float *heading = (volatile float *)(uintptr_t)addr;
     /* NaN means the value doesn't look like a heading, in case the address means something else here. */
     float next = sote_turn_heading(*heading, *mouse_x, g_strafe_turn_scale);
     if (isnan(next)) {

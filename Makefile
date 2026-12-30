@@ -1,7 +1,7 @@
 CROSS ?= i686-w64-mingw32-gcc
 CC ?= gcc
 CFLAGS = -O2 -Wall -Wextra -std=c11
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 ZIP = build/sote-modern-controls-$(VERSION).zip
 
 .PHONY: all test clean dist
